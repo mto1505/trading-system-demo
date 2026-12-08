@@ -28,7 +28,7 @@ public class OrderEntity {
     @Column(name = "client_order_id", nullable = false, unique = true, length = 64)
     private String clientOrderId;
 
-    @Column(nullable = false, length = 10)
+    @Column(nullable = false, length = 16)   // V4: đủ cho CANCEL_PENDING
     private String status;
 
     @Column(length = 200)
@@ -63,6 +63,9 @@ public class OrderEntity {
 
     @Column(name = "filled_qty")
     private Long filledQty;
+
+    @Column(name = "filled_at")
+    private Instant filledAt;
 
     @Column(name = "avg_fill_price", precision = 18, scale = 4)
     private BigDecimal avgFillPrice;

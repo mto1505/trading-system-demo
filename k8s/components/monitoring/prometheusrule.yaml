@@ -57,9 +57,9 @@ spec:
             summary: "Service {{ $labels.pod }} khong phan hoi scrape"
 
         # DLT có message nghĩa là đã retry hết mà vẫn hỏng - phải có người xem.
-        - alert: DeadLetterTopicGrowing
-          expr: sum(rate(kafka_consumer_fetch_manager_records_consumed_total{topic=~"stock\..*\.DLT"}[5m])) > 0
-          for: 5m
+        - alert: StockTickDeadLettersPresent
+          expr: max(pricing_ticks_dlt_records) > 0
+          for: 1m
           labels: { severity: warning }
           annotations:
             summary: "Co message roi vao Dead Letter Topic"

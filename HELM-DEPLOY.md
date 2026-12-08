@@ -385,6 +385,45 @@ curl.exe -H "X-API-KEY: $key" http://trading-staging.local/api/v1/marketdata/FPT
 Feed giả lập chỉ sinh 4 symbol: `VN30F2607`, `HPG`, `VCB`, `FPT`. Symbol khác trả
 404 đúng nghĩa "không có dữ liệu", không phải lỗi route.
 
+### 4.6b. Web UI — xem giao dịch, đặt lệnh, stress test
+
+Chart deploy thêm `trading-ui` (`templates/apps/trading-ui.yaml`, image build từ
+`ui/Dockerfile`). `Deploy-Staging.ps1` tự build + `minikube image load` +
+restart nó cùng 4 service (bỏ qua bằng `-SkipUi`). Prod **không** có UI
+(`tradingUi.enabled: false` trong `values-prod.yaml`).
+
+```powershell
+kubectl -n trading-staging port-forward svc/trading-ui 8080:8080
+# -> http://localhost:8080   (tab stress: http://localhost:8080/#stress)
+```
+
+- **Không cần nhập API key**: UI đọc `ORDER_API_KEY` từ Secret `trading-secrets`
+  và tự gắn vào request tới order-service. Ô *API key* trong form stress để
+  trống; điền key sai nếu muốn thử 401.
+- **NetworkPolicy**: chart sinh `trading-ui-egress` + `allow-trading-ui-to-apps`.
+  Port-forward đi qua kubelet nên không cần rule ingress cho UI.
+- **Luôn 1 replica, `strategy: Recreate`**: lịch sử stress nằm trong bộ nhớ pod;
+  restart pod là mất lịch sử (xuất JSON/CSV trước nếu cần giữ).
+- **Không mở qua Ingress mặc định**: `/stress/*` không có xác thực. Bật
+  `tradingUi.ingress.enabled=true` mà để `stressEnabled=true` thì render **fail**
+  có chủ đích; phải tắt stress hoặc khai báo `tradingUi.ingress.allowStress=true`.
+
+```powershell
+# Chỉ build + nạp lại UI sau khi sửa ui/ (tag không đổi -> phải restart)
+docker build -t trading/trading-ui:staging-local ui/
+minikube image load trading/trading-ui:staging-local
+kubectl -n trading-staging rollout restart deploy/trading-ui
+```
+
+> **Đọc số stress trên minikube cho đúng.** LimitRange áp `default.cpu: 500m`
+> cho mọi container không khai CPU limit — tức cả 4 service. Đo thật: chạy
+> 100 req/s thì order-service bị throttle **99% chu kỳ CFS**, p50 ~1 s, saga
+> ~10 s, trần ~25–35 lệnh/s (cùng code trên docker compose: 200 lệnh/s, p50 3 ms).
+> Đó là trần của *môi trường*, không phải của code. Xem throttle:
+> `kubectl -n trading-staging exec deploy/order-service -- cat /sys/fs/cgroup/cpu.stat`.
+> Muốn đo hiệu năng trên cluster: nâng `limitRange.default.cpu` (và quota) hoặc
+> khai `resources.limits.cpu` riêng cho từng service.
+
 ### 4.7. Thử KEDA có scale thật không
 
 `values-staging.yaml` cố ý hạ `lagThreshold` xuống 100 để quan sát được:

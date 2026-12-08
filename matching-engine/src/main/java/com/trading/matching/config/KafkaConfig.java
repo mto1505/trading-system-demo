@@ -63,7 +63,16 @@ public class KafkaConfig {
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
         props.put(ProducerConfig.RETRIES_CONFIG, Integer.MAX_VALUE);
-        var template = new KafkaTemplate<>(new DefaultKafkaProducerFactory<String, String>(props));
+        // Broker không với tới được: send() CHẶN ở bước lấy metadata tới max.block.ms (mặc định
+        // 60s) TRƯỚC khi trả future - `.get(5s)` của OutboxRelay không giới hạn được đoạn này.
+        // Trong lúc đó relay giữ khoá các dòng outbox + 1 connection DB. 2s -> mỗi vòng relay
+        // giữ khoá tối đa ~2s + 5s, dưới lock_timeout 10s của huỷ lệnh (order-service).
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 2000);
+        var factory = new DefaultKafkaProducerFactory<String, String>(props);
+        // reset() khi relay gửi lỗi -> close(0): bỏ ngay record còn trong bộ đệm thay vì
+        // chờ flush (mặc định 30s) - xem OutboxRelay.
+        factory.setPhysicalCloseTimeout(0);
+        var template = new KafkaTemplate<>(factory);
         template.setObservationEnabled(true);
         return template;
     }

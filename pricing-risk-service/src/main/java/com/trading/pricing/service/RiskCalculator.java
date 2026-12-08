@@ -10,6 +10,7 @@ import java.math.RoundingMode;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -35,7 +36,20 @@ public class RiskCalculator {
     public EnrichedMarketData onTick(TickEvent tick) {
         SymbolState st = states.computeIfAbsent(tick.symbol(), s -> new SymbolState());
         synchronized (st) {
-            return st.update(tick);
+            return st.update(tick, System.currentTimeMillis());
+        }
+    }
+
+    /**
+     * Replay can extend a live series. Older and duplicate ticks require a historical rebuild.
+     */
+    public Optional<EnrichedMarketData> onReplay(TickEvent tick) {
+        SymbolState state = states.get(tick.symbol());
+        if (state == null) return Optional.empty();
+        synchronized (state) {
+            if (tick.eventTime() <= state.latestEventTime) return Optional.empty();
+            // Keep a recovered historical quote stale for pre-trade freshness checks.
+            return Optional.of(state.update(tick, Math.min(System.currentTimeMillis(), tick.eventTime())));
         }
     }
 
@@ -44,8 +58,10 @@ public class RiskCalculator {
         double ema = Double.NaN;
         final Deque<Double> returns = new ArrayDeque<>(WINDOW);
         double sum = 0, sumSq = 0; // incremental mean/variance
+        long latestEventTime;
 
-        EnrichedMarketData update(TickEvent tick) {
+        EnrichedMarketData update(TickEvent tick, long calcTime) {
+            latestEventTime = Math.max(latestEventTime, tick.eventTime());
             double px = tick.price().doubleValue();
 
             // 1) EMA giá
@@ -82,7 +98,7 @@ public class RiskCalculator {
                     bd(vol, 6),
                     bd(var95, 6),
                     riskLevel,
-                    System.currentTimeMillis(),
+                    calcTime,
                     tick.eventTime()
             );
         }

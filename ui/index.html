@@ -1,347 +1,1390 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trading System Local UI</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body { padding-top: 20px; background-color: #f8f9fa; }
-        .card { margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
-        .table-responsive { max-height: 400px; overflow-y: auto; }
-        .risk-HIGH { color: #dc3545; font-weight: bold; }
-        .risk-MEDIUM { color: #fd7e14; font-weight: bold; }
-        .risk-LOW { color: #198754; font-weight: bold; }
-        .status-ACCEPTED, .status-FILLED { color: #198754; }
-        .status-REJECTED, .status-REJ_MATCH { color: #dc3545; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Console</title>
+<style>
+:root {
+  --bg: #0d1117; --panel: #151b23; --panel-2: #1c2430; --line: #2a3441;
+  --text: #e6edf3; --muted: #8b98a8; --accent: #4c9aff;
+  --buy: #2fbf71; --sell: #f05d5e; --warn: #f0b429; --info: #58a6ff; --violet: #b392f0;
+  --buy-bg: rgba(47,191,113,.14); --sell-bg: rgba(240,93,94,.14); --warn-bg: rgba(240,180,41,.14); --info-bg: rgba(88,166,255,.14);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6f9; --panel: #ffffff; --panel-2: #f0f3f7; --line: #dde3ea;
+    --text: #18202a; --muted: #5f6b7a; --accent: #1f6feb;
+    --buy: #11845b; --sell: #cf3337; --warn: #a86a00; --info: #1f6feb; --violet: #7a4fd0;
+    --buy-bg: rgba(17,132,91,.10); --sell-bg: rgba(207,51,55,.10); --warn-bg: rgba(168,106,0,.10); --info-bg: rgba(31,111,235,.10);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+.num, td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td.n, th.n { text-align: right; }
+
+/* top bar */
+header { display: flex; align-items: center; gap: 20px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; border: 0; padding: 7px 14px; border-radius: 6px; color: var(--muted); cursor: pointer; font-weight: 600; }
+nav button.active { background: var(--panel-2); color: var(--text); }
+.health { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 5px; vertical-align: 0; }
+.dot.up { background: var(--buy); } .dot.down { background: var(--sell); } .dot.unk { background: var(--warn); }
+
+main { padding: 16px 20px 40px; max-width: 1600px; margin: 0 auto; }
+.tab { display: none; } .tab.active { display: block; }
+.grid { display: grid; gap: 16px; }
+.trade-grid { grid-template-columns: minmax(0, 1fr) 360px; }
+.stress-grid { grid-template-columns: 340px minmax(0, 1fr); }
+@media (max-width: 1100px) { .trade-grid, .stress-grid { grid-template-columns: 1fr; } }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.card > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.card > h2 .sp { margin-left: auto; display: flex; gap: 8px; align-items: center; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.body { padding: 14px; }
+.scroll { overflow: auto; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 7px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); white-space: nowrap; }
+td { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tbody tr { cursor: pointer; } tbody tr:hover { background: var(--panel-2); }
+tr.sel { background: var(--info-bg) !important; }
+.empty td { text-align: center; color: var(--muted); padding: 24px; cursor: default; }
+
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .3px; }
+.b-FILLED, .b-LOW, .b-BUY { color: var(--buy); background: var(--buy-bg); }
+.b-REJECTED, .b-REJ_MATCH, .b-HIGH, .b-SELL { color: var(--sell); background: var(--sell-bg); }
+.b-ACCEPTED, .b-MEDIUM { color: var(--warn); background: var(--warn-bg); }
+.b-x { color: var(--muted); background: var(--panel-2); }
+.up { color: var(--buy); } .down { color: var(--sell); } .muted { color: var(--muted); }
+.flash-up { animation: fu 1s; } .flash-down { animation: fd 1s; }
+@keyframes fu { from { background: var(--buy-bg); } } @keyframes fd { from { background: var(--sell-bg); } }
+
+/* forms */
+label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+.field { margin-bottom: 10px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+input, select { width: 100%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; outline: none; }
+input:focus, select:focus { border-color: var(--accent); }
+input.mono { font-family: var(--mono); }
+.inline { display: flex; gap: 6px; } .inline input { flex: 1; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); margin: 4px 0 10px; }
+.check input { width: auto; }
+.hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
+.btn { border: 1px solid var(--line); background: var(--panel-2); padding: 7px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.sm { padding: 3px 9px; font-size: 12px; font-weight: 500; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { background: var(--sell); border-color: var(--sell); color: #fff; }
+.btn.wide { width: 100%; padding: 10px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
+.sides button { border: 0; padding: 8px; background: var(--panel-2); cursor: pointer; font-weight: 700; color: var(--muted); }
+.sides button.on[data-side=BUY] { background: var(--buy); color: #fff; }
+.sides button.on[data-side=SELL] { background: var(--sell); color: #fff; }
+#placeBtn.BUY { background: var(--buy); border-color: var(--buy); color: #fff; }
+#placeBtn.SELL { background: var(--sell); border-color: var(--sell); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.toggle { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); cursor: pointer; }
+.toggle input { width: auto; }
+
+/* order lifecycle */
+.result { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); font-size: 13px; }
+.result .title { font-weight: 700; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+.steps { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; font-size: 12px; flex-wrap: wrap; }
+.step { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.step.done { border-color: var(--buy); color: var(--buy); }
+.step.fail { border-color: var(--sell); color: var(--sell); }
+.step.wait { border-color: var(--warn); color: var(--warn); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; font-size: 12px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+
+/* KPI */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.kpi .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.kpi .v { font: 600 22px/1.2 var(--mono); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.kpi .s { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.pager { display: flex; gap: 8px; align-items: center; padding: 10px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+.pager .sp { margin-left: auto; display: flex; gap: 6px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters select, .filters input { width: auto; padding: 3px 8px; font-size: 12px; }
+
+.progress { height: 6px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin: 8px 0 2px; }
+.progress > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.chart { width: 100%; height: 220px; display: block; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; padding: 0 14px 12px; }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 800px) { .two { grid-template-columns: 1fr; } header { padding: 10px 16px; } main { padding: 12px 16px 40px; } }
+.bar { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 5px 0; }
+.bar .lb { width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.bar .tr { flex: 1; height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.bar .tr > div { height: 100%; background: var(--sell); }
+.bar .ct { width: 70px; text-align: right; font-family: var(--mono); }
+pre.log { margin: 0; font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.banner.err { background: var(--sell-bg); color: var(--sell); }
+.banner.ok { background: var(--buy-bg); color: var(--buy); }
+.mt { margin-top: 16px; }
+.slo { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; }
+.slo:empty { display: none; }
+.slo .chk { border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; font-family: var(--mono); }
+.slo .chk.pass { border-color: var(--buy); color: var(--buy); }
+.slo .chk.fail { border-color: var(--sell); color: var(--sell); }
+.slo .verdict { font-weight: 700; padding: 3px 10px; border-radius: 6px; }
+.slo .verdict.pass { background: var(--buy-bg); color: var(--buy); }
+.slo .verdict.fail { background: var(--sell-bg); color: var(--sell); }
+.slo .verdict.live { background: var(--panel-2); color: var(--muted); }
+.hidden { display: none !important; }
+#histBody tr.cur { background: var(--info-bg); }
+
+/* health tooltip + observability links */
+.health > span { position: relative; cursor: default; }
+.health .sub { color: var(--sell); font-family: var(--mono); font-size: 11px; margin-left: 4px; }
+.health .tip { display: none; position: absolute; right: 0; top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 210px; box-shadow: 0 6px 20px rgba(0,0,0,.25); z-index: 10; color: var(--text); }
+.health > span:hover .tip { display: block; }
+.tip .row { display: flex; justify-content: space-between; gap: 12px; font-family: var(--mono); font-size: 11px; padding: 1px 0; }
+.links { display: flex; gap: 6px; }
+.links a { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+.links a:hover { color: var(--text); border-color: var(--muted); }
+
+/* reason explanation */
+.why { margin: 6px 0; padding: 8px 10px; border-left: 3px solid var(--sell); background: var(--sell-bg); border-radius: 0 6px 6px 0; font-size: 12px; }
+.why b { color: var(--sell); }
+.why code { font-size: 11px; color: var(--muted); }
+.why .btn { margin-top: 6px; }
+
+/* stuck orders */
+tr.stuck td { background: var(--warn-bg); }
+tr.stuck td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.stuck-ico { color: var(--warn); font-weight: 700; margin-left: 4px; }
+#stuckBanner .banner { margin: 0; border-radius: 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#stuckBanner .banner .acts { margin-left: auto; display: flex; gap: 6px; }
+#pauseNote { font-size: 12px; color: var(--warn); }
+
+/* nhóm B */
+.b-CANCELED { color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); }
+.why.info { border-left-color: var(--muted); background: var(--panel-2); }
+.why.info b { color: var(--text); }
+#liveDot { font-size: 12px; white-space: nowrap; }
+nav .cnt { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--sell); color: #fff; font-size: 11px; line-height: 17px; margin-left: 4px; }
+tr.total td { font-weight: 700; border-top: 2px solid var(--line); cursor: default; }
+td.wrap { white-space: normal; word-break: break-word; max-width: 420px; font-family: var(--mono); font-size: 12px; }
+.ok-txt { color: var(--buy); } .warn-txt { color: var(--warn); } .bad-txt { color: var(--sell); }
+.msg { margin: 0 0 10px; }
+</style>
 </head>
 <body>
 
-<div class="container-fluid">
-    <div class="row">
-        <!-- Main Column: Market Data and Scenarios -->
-        <div class="col-md-8">
-            <h2 class="mb-4">Trading System Dashboard</h2>
-            
-            <!-- Market Data Panel -->
-            <div class="card">
-                <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-                    <span>Market Data (Realtime)</span>
-                    <button class="btn btn-sm btn-outline-light" onclick="fetchMarketData()">Refresh</button>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover table-sm">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Symbol</th>
-                                    <th>Last Price</th>
-                                    <th>EMA Price</th>
-                                    <th>Volatility</th>
-                                    <th>VaR 95</th>
-                                    <th>Risk Level</th>
-                                    <th>Last Update</th>
-                                </tr>
-                            </thead>
-                            <tbody id="market-data-body">
-                                <tr><td colspan="7" class="text-center">Loading market data...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+<header>
+  <h1>Trading Console</h1>
+  <nav>
+    <button data-tab="trade" class="active">Giao dịch</button>
+    <button data-tab="ops">Vận hành<span id="dltBadge"></span></button>
+    <button data-tab="stress">Stress test</button>
+  </nav>
+  <div class="health" id="health"></div>
+  <div class="links" id="obsLinks"></div>
+</header>
 
-            <!-- Pre-defined Actions -->
-            <div class="card mt-3">
-                <div class="card-header bg-info text-dark fw-bold">
-                    Test Scenarios (Từ DEPLOY-LOCAL.md)
-                </div>
-                <div class="card-body">
-                    <p class="mb-3 text-muted">Bấm vào các nút dưới đây để điền nhanh các kịch bản test vào form đặt lệnh bên phải.</p>
-                    
-                    <div class="mb-3">
-                        <strong>0. Chuẩn bị dữ liệu mồi:</strong>
-                        <button class="btn btn-warning btn-sm ms-2" onclick="pumpFakeTicks()">Pump 6 Ticks (Tạo mã DEMO1 rủi ro LOW)</button>
-                        <span id="pump-status" class="text-success ms-2" style="display:none;">Tạo tick DEMO1 thành công!</span>
-                    </div>
+<main>
+<!-- ============================== GIAO DỊCH ============================== -->
+<section class="tab active" id="tab-trade">
+  <div class="kpis" id="orderKpis"></div>
 
-                    <div class="d-flex flex-wrap gap-2">
-                        <button class="btn btn-outline-success btn-sm" onclick="fillForm('DEMO1', 28500, 100, 'BUY', 'happy-path')">
-                            1. Happy Path (Khớp lệnh trọn vẹn)
-                        </button>
-                        <button class="btn btn-outline-danger btn-sm" onclick="fillForm('DEMO1', 99999, 100, 'BUY', 'pretrade-reject')">
-                            2. Từ chối Pre-trade (Lệch giá >5%)
-                        </button>
-                        <button class="btn btn-outline-warning btn-sm" onclick="fillForm('DEMO1', 28500, 150, 'BUY', 'matching-reject')">
-                            3. Từ chối Matching (Sai lô chẵn 150)
-                        </button>
-                        <button class="btn btn-outline-secondary btn-sm" onclick="fillForm('HPG', 28500, 100, 'BUY', 'risk-reject')">
-                            4. Từ chối Risk (Mã HPG rủi ro HIGH)
-                        </button>
-                    </div>
-                    <div class="mt-3 small text-muted">
-                        <em>Ghi chú Idempotency: Để test "Bơm trùng lặp lệnh", hãy nhấn nút "Place Order" 2 lần liên tiếp với cùng một Order ID. Hệ thống sẽ trả về nguyên văn kết quả của lần 1.</em>
-                    </div>
-                </div>
-            </div>
+  <div class="grid trade-grid">
+    <div class="grid" style="align-content:start">
+
+      <div class="card">
+        <h2>Bảng giá &amp; rủi ro
+          <span class="sp">
+            <span class="muted" id="mktInfo"></span>
+            <button class="btn sm" onclick="loadMarket()">Làm mới</button>
+          </span>
+        </h2>
+        <div class="scroll" style="max-height:300px">
+          <table>
+            <thead><tr><th>Mã</th><th class="n">Giá</th><th class="n">EMA</th><th class="n">Biến động</th><th class="n">VaR 95</th><th>Rủi ro</th><th class="n">Tuổi dữ liệu</th></tr></thead>
+            <tbody id="mktBody"><tr class="empty"><td colspan="7">Đang tải…</td></tr></tbody>
+          </table>
         </div>
+      </div>
 
-        <!-- Right Column: Place Order and Executions -->
-        <div class="col-md-4">
-            
-            <!-- Place Order Panel -->
-            <div class="card">
-                <div class="card-header bg-primary text-white">
-                    Place Order
-                </div>
-                <div class="card-body">
-                    <form id="orderForm">
-                        <div class="mb-2">
-                            <label class="form-label">Client Order ID</label>
-                            <input type="text" class="form-control form-control-sm" id="clientOrderId" value="local-1" required>
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label">Symbol</label>
-                            <input type="text" class="form-control form-control-sm" id="symbol" value="DEMO1" required>
-                        </div>
-                        <div class="row">
-                            <div class="col-6 mb-2">
-                                <label class="form-label">Side</label>
-                                <select class="form-select form-select-sm" id="side">
-                                    <option value="BUY">BUY</option>
-                                    <option value="SELL">SELL</option>
-                                </select>
-                            </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">Account</label>
-                                <input type="text" class="form-control form-control-sm" id="accountId" value="ACC1" required>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-6 mb-2">
-                                <label class="form-label">Price</label>
-                                <input type="number" class="form-control form-control-sm" id="price" value="28500" required>
-                            </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">Quantity</label>
-                                <input type="number" class="form-control form-control-sm" id="quantity" value="100" required>
-                            </div>
-                        </div>
-                        <button type="submit" class="btn btn-success w-100 mt-2">Place Order</button>
-                    </form>
-                    
-                    <div id="order-result" class="mt-3" style="display:none;"></div>
-                </div>
-            </div>
-            
-            <!-- Executions Panel -->
-            <div class="card mt-3">
-                <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
-                    <span>Order Executions</span>
-                    <button class="btn btn-sm btn-outline-light" onclick="fetchExecution()">Refresh</button>
-                </div>
-                <div class="card-body">
-                    <div class="input-group input-group-sm mb-3">
-                        <input type="text" class="form-control" id="execOrderId" placeholder="Client Order ID">
-                        <button class="btn btn-outline-secondary" type="button" onclick="fetchExecution()">Search</button>
-                    </div>
-                    
-                    <div id="execution-result">
-                        <p class="text-muted small">Enter Client Order ID to see matching executions.</p>
-                    </div>
-                </div>
-            </div>
-            
+      <div class="card">
+        <h2>Lịch sử giá <span id="pxTitle" class="num" style="color:var(--text)">—</span>
+          <span class="sp"><span class="muted" id="pxInfo">Click một mã trong bảng giá để xem</span></span>
+        </h2>
+        <canvas class="chart" id="chartPx" style="height:200px"></canvas>
+        <div class="legend" id="legPx"></div>
+      </div>
+
+      <div class="card">
+        <h2>Sổ lệnh
+          <span class="sp filters">
+            <select id="fStatus">
+              <option value="">Mọi trạng thái</option>
+              <option>ACCEPTED</option><option>FILLED</option><option>REJECTED</option><option>REJ_MATCH</option><option>CANCELED</option>
+            </select>
+            <input id="fAccount" placeholder="Tài khoản" size="9">
+            <input id="fSymbol" placeholder="Mã" size="6" class="mono">
+            <select id="fSide"><option value="">Mua + bán</option><option value="BUY">Mua</option><option value="SELL">Bán</option></select>
+            <select id="fRange" title="Lọc theo thời điểm đặt lệnh">
+              <option value="">Mọi lúc</option><option value="15">15 phút qua</option><option value="60">1 giờ qua</option><option value="today">Hôm nay</option>
+            </select>
+            <input id="ordSearch" placeholder="Tra Client Order ID ↵" size="18" class="mono">
+            <span id="liveDot"></span>
+            <span id="pauseNote"></span>
+            <label class="toggle"><input type="checkbox" id="autoOrders" checked> Tự làm mới</label>
+            <button class="btn sm" onclick="loadOrders()">Làm mới</button>
+            <button class="btn sm" onclick="exportOrders()" title="Xuất trang hiện tại ra CSV">CSV</button>
+          </span>
+        </h2>
+        <div id="stuckBanner"></div>
+        <div class="scroll" style="max-height:460px">
+          <table>
+            <thead><tr><th>Thời gian</th><th>Client Order ID</th><th>TK</th><th>Mã</th><th>Chiều</th><th class="n">Giá</th><th class="n">KL</th><th>Trạng thái</th><th class="n">Khớp</th><th>Rủi ro</th><th>Lý do</th></tr></thead>
+            <tbody id="ordBody"><tr class="empty"><td colspan="11">Đang tải…</td></tr></tbody>
+          </table>
         </div>
+        <div class="pager">
+          <span id="ordInfo"></span>
+          <span class="sp">
+            <button class="btn sm" id="prevPg">‹ Trước</button>
+            <button class="btn sm" id="nextPg">Sau ›</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Danh mục theo tài khoản
+          <span class="sp filters">
+            <input id="posAccount" list="accList" class="mono" placeholder="Tài khoản" size="10">
+            <datalist id="accList"></datalist>
+            <button class="btn sm" onclick="loadPositions()">Xem</button>
+          </span>
+        </h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Mã</th><th class="n">KL ròng</th><th class="n">Đã mua (KL @ giá bq)</th><th class="n">Đã bán (KL @ giá bq)</th><th class="n">Giá TT</th><th class="n">Giá trị TT</th><th class="n">Lãi/lỗ chưa TH</th><th class="n">Lãi/lỗ đã TH</th></tr></thead>
+            <tbody id="posBody"><tr class="empty"><td colspan="8">Chọn tài khoản để xem.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager"><span id="posInfo" class="hint" style="margin:0">Giá vốn bình quân trên tổng lệnh đã khớp; giá thị trường lấy từ bảng giá. Không gồm phí, thuế, số dư tiền.</span></div>
+      </div>
+
+      <div class="card" id="detailCard" style="display:none">
+        <h2>Chi tiết lệnh <span class="sp"><button class="btn sm" onclick="closeDetail()">Đóng</button></span></h2>
+        <div class="body two" id="detailBody"></div>
+      </div>
     </div>
-</div>
+
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h2>Đặt lệnh</h2>
+        <div class="body">
+          <form id="ticket" autocomplete="off">
+            <div class="sides">
+              <button type="button" data-side="BUY" class="on">MUA</button>
+              <button type="button" data-side="SELL">BÁN</button>
+            </div>
+            <div class="row2">
+              <div class="field"><label>Mã</label><input id="tSymbol" class="mono" value="DEMO1" required></div>
+              <div class="field"><label>Tài khoản</label><input id="tAccount" class="mono" value="ACC1" required></div>
+            </div>
+            <div class="row2">
+              <div class="field"><label>Giá</label><input id="tPrice" class="mono" type="number" step="any" min="0" value="28500" required></div>
+              <div class="field"><label>Khối lượng</label><input id="tQty" class="mono" type="number" min="1" step="1" value="100" required></div>
+            </div>
+            <div class="field">
+              <label>Client Order ID (khoá idempotency)</label>
+              <div class="inline"><input id="tId" class="mono" required><button type="button" class="btn sm" onclick="newId()" title="Sinh ID mới">↻</button></div>
+            </div>
+            <button id="placeBtn" type="submit" class="btn wide BUY">MUA</button>
+            <button type="button" class="btn wide" style="margin-top:8px" onclick="resend()" title="Gửi lại đúng payload + ID của lệnh vừa đặt">Gửi lại cùng ID (test idempotency)</button>
+          </form>
+          <div id="ticketResult"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Kịch bản nhanh</h2>
+        <div class="body">
+          <div class="field">
+            <label>Bơm giá (market-gateway) — giá DEMO* chỉ sống ~10 giây</label>
+            <div class="inline">
+              <input id="pumpSym" class="mono" value="DEMO1" style="max-width:110px">
+              <input id="pumpPrice" class="mono" type="number" value="28500">
+              <button class="btn" onclick="pump()">Bơm 6 tick</button>
+            </div>
+            <p class="hint" id="pumpMsg"></p>
+          </div>
+          <label>Điền sẵn form</label>
+          <div class="chips">
+            <button class="btn sm" onclick="scenario('DEMO1',28500,100,'BUY')">Khớp trọn vẹn</button>
+            <button class="btn sm" onclick="scenario('DEMO1',99999,100,'BUY')">Lệch giá &gt;5%</button>
+            <button class="btn sm" onclick="scenario('DEMO1',28500,150,'BUY')">Lô lẻ 150 → REJ_MATCH</button>
+            <button class="btn sm" onclick="scenario('HPG',28500,100,'BUY')">Mã rủi ro HIGH</button>
+          </div>
+          <p class="hint">Click một dòng trong bảng giá để lấy mã + giá vào form.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== STRESS TEST ============================== -->
+<!-- ============================== VẬN HÀNH ============================== -->
+<section class="tab" id="tab-ops">
+  <div class="kpis" id="opsKpis"></div>
+  <div class="card">
+    <h2>Hàng đợi outbox
+      <span class="sp"><span class="muted" id="obInfo"></span><button class="btn sm" onclick="loadOps()">Làm mới</button></span>
+    </h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Service</th><th>Chế độ</th><th class="n">Event chờ</th><th class="n">Event chờ lâu nhất</th><th>Đánh giá</th><th>Ý nghĩa</th></tr></thead>
+        <tbody id="obBody"><tr class="empty"><td colspan="6">Đang tải…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card mt">
+    <h2>Dead Letter Topic — <span class="num" style="text-transform:none">stock.ticks.DLT</span>
+      <span class="sp"><span class="muted" id="dltInfo"></span></span>
+    </h2>
+    <div class="body" style="padding-bottom:0">
+      <p class="hint" style="margin:0 0 10px">Tick mà pricing-risk-service xử lý lỗi sau 3 lần thử. Chỉ xem, <b>không có nút replay</b>:
+        đẩy tick cũ trở lại <code>stock.ticks</code> sẽ chèn giá quá khứ vào sau giá hiện tại, làm EMA và mức rủi ro tính sai cho mọi tick sau đó (DEEP-DIVE mục 2).
+        Xử lý theo runbook: tìm nguyên nhân, sửa, rồi dựng lại dữ liệu của mã bị ảnh hưởng.</p>
+    </div>
+    <div class="scroll" style="max-height:520px">
+      <table>
+        <thead><tr><th>Vào DLT lúc</th><th>Key</th><th>Vị trí gốc</th><th>Lỗi</th><th>Nội dung</th></tr></thead>
+        <tbody id="dltBody"><tr class="empty"><td colspan="5">Đang tải…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="tab" id="tab-stress">
+  <div id="stressBanner"></div>
+  <div class="grid stress-grid">
+    <div class="card" style="align-self:start">
+      <h2>Cấu hình</h2>
+      <div class="body">
+        <label>Preset</label>
+        <div class="chips" style="margin-bottom:12px">
+          <button class="btn sm" onclick="preset('smoke')">Smoke</button>
+          <button class="btn sm" onclick="preset('steady')">Tải đều 150/s</button>
+          <button class="btn sm" onclick="preset('ramp')">Ramp lên 300/s</button>
+          <button class="btn sm" onclick="preset('limit')">Vượt rate limit</button>
+          <button class="btn sm" onclick="preset('spike')">Spike tối đa</button>
+          <button class="btn sm" onclick="preset('idem')">Bão trùng ID</button>
+          <button class="btn sm" onclick="preset('mixed')">Lỗi hỗn hợp</button>
+          <button class="btn sm" onclick="preset('ticks')">Tick gateway 2000/s</button>
+        </div>
+        <form id="stressForm" autocomplete="off">
+          <div class="field"><label>Đích</label>
+            <select name="target">
+              <option value="orders">Đặt lệnh — order-service (8083)</option>
+              <option value="ticks">Tick giá — market-gateway (8081)</option>
+            </select>
+          </div>
+          <div class="row2">
+            <div class="field"><label>Thời gian (s)</label><input name="duration" class="mono" type="number" min="1" max="600" value="30"></div>
+            <div class="field"><label>Ramp-up (s)</label><input name="ramp" class="mono" type="number" min="0" value="0" title="Tăng tải tuyến tính từ 0 lên mục tiêu"></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>Song song</label><input name="concurrency" class="mono" type="number" min="1" max="2000" value="50"></div>
+            <div class="field"><label>RPS mục tiêu</label><input name="rps" class="mono" type="number" min="0" value="150" title="0 = bắn hết tốc lực"></div>
+          </div>
+          <div class="field"><label>Mã (phân tách bằng dấu phẩy)</label><input name="symbols" class="mono" value="DEMO1"></div>
+          <div class="row3">
+            <div class="field"><label>Giá gốc</label><input name="price" class="mono" type="number" step="any" value="28500"></div>
+            <div class="field"><label>Dao động giá %</label><input name="jitter" class="mono" type="number" step="any" min="0" value="1"></div>
+            <div class="field orders-only"><label>Khối lượng</label><input name="qty" class="mono" type="number" min="1" value="100"></div>
+          </div>
+          <div class="row3 orders-only">
+            <div class="field"><label>% lô lẻ</label><input name="oddLot" class="mono" type="number" min="0" max="100" value="0"></div>
+            <div class="field"><label>% trùng ID</label><input name="dup" class="mono" type="number" min="0" max="100" value="0"></div>
+            <div class="field"><label>Số tài khoản</label><input name="accounts" class="mono" type="number" min="1" value="20"></div>
+          </div>
+          <div class="row2 orders-only">
+            <div class="field"><label>Chiều</label>
+              <select name="side"><option value="RANDOM">Ngẫu nhiên</option><option>BUY</option><option>SELL</option></select>
+            </div>
+            <div class="field"><label>API key</label><input name="apiKey" class="mono" value="" placeholder="key của server" title="Để trống = dùng ORDER_API_KEY của server UI (Secret trên k8s). Điền key sai để thử 401."></div>
+          </div>
+          <label class="check orders-only"><input type="checkbox" name="keepAlive" checked> Bơm tick giữ giá sống cho mã DEMO* trong lúc chạy</label>
+          <label>Ngưỡng SLO (đạt / trượt)</label>
+          <div class="row3">
+            <div class="field"><input name="sloP95" class="mono" type="number" min="0" step="any" value="200" title="p95 tối đa (ms)"><p class="hint" style="margin-top:2px">p95 ≤ ms</p></div>
+            <div class="field"><input name="sloP99" class="mono" type="number" min="0" step="any" value="500" title="p99 tối đa (ms)"><p class="hint" style="margin-top:2px">p99 ≤ ms</p></div>
+            <div class="field"><input name="sloErr" class="mono" type="number" min="0" max="100" step="any" value="5" title="Tỉ lệ lỗi tối đa (%)"><p class="hint" style="margin-top:2px">lỗi ≤ %</p></div>
+          </div>
+          <div class="row2">
+            <button type="submit" class="btn primary" id="stressStart">Bắt đầu</button>
+            <button type="button" class="btn danger" id="stressStop" disabled>Dừng</button>
+          </div>
+          <p class="hint">RPS = 0 nghĩa là không giới hạn — mỗi luồng gửi ngay khi nhận phản hồi. Rate limiter order-service là 200 req/s/pod và <b>dùng chung</b> với API xem sổ lệnh. SLO không tính 422 và 429 là lỗi — đó là hệ thống đang từ chối đúng.</p>
+        </form>
+      </div>
+    </div>
+
+    <div style="min-width:0">
+      <div class="card" style="margin-bottom:16px">
+        <div class="body">
+          <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">
+            <strong id="stState">Chưa chạy</strong>
+            <span class="muted num" id="stMeta"></span>
+            <span style="margin-left:auto;display:flex;gap:6px">
+              <button class="btn sm" id="backLatest" style="display:none" onclick="viewRun(null)">← Lần chạy mới nhất</button>
+              <button class="btn sm" id="expJson" disabled onclick="exportRun('json')">Xuất JSON</button>
+              <button class="btn sm" id="expCsv" disabled onclick="exportRun('csv')">Xuất CSV</button>
+            </span>
+          </div>
+          <div class="progress"><div id="stProg"></div></div>
+          <div id="stSlo" class="slo"></div>
+        </div>
+      </div>
+      <div class="kpis" id="stKpis"></div>
+
+      <div class="two">
+        <div class="card">
+          <h2>Thông lượng (req/s)</h2>
+          <canvas class="chart" id="chartTp"></canvas>
+          <div class="legend" id="legTp"></div>
+        </div>
+        <div class="card">
+          <h2>Độ trễ mỗi giây (ms)</h2>
+          <canvas class="chart" id="chartLat"></canvas>
+          <div class="legend" id="legLat"></div>
+        </div>
+      </div>
+
+      <div class="two mt">
+        <div class="card">
+          <h2>Lý do từ chối (422)</h2>
+          <div class="body" id="stReasons"><span class="muted">—</span></div>
+        </div>
+        <div class="card">
+          <h2>Lỗi gần nhất</h2>
+          <div class="body"><pre class="log" id="stErrors">—</pre></div>
+        </div>
+      </div>
+
+      <div class="card mt">
+        <h2>Đối soát end-to-end
+          <span class="sp">
+            <input id="rcSample" class="mono" type="number" value="200" min="1" max="5000" style="width:90px;padding:3px 8px">
+            <button class="btn sm" id="rcBtn" disabled>Đối soát mẫu</button>
+          </span>
+        </h2>
+        <div class="body" id="rcBody">
+          <p class="muted" style="margin:0">Sau khi chạy xong: lấy mẫu các lệnh được ACCEPTED (cùng toàn bộ ID bị bắn trùng), hỏi lại order-service xem trạng thái cuối, và matching-engine xem có <b>đúng 1 execution</b> mỗi lệnh không. Kiểm chứng saga chạy hết và idempotency giữ vững dưới tải, đồng thời đo độ trễ saga (ACCEPTED → có kết quả khớp).</p>
+        </div>
+      </div>
+
+      <div class="card mt">
+        <h2>Lịch sử các lần chạy <span class="sp"><span class="muted">giữ trong bộ nhớ server, tối đa 8 lần</span></span></h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Run</th><th>Bắt đầu</th><th>Đích</th><th class="n">Luồng</th><th class="n">RPS mục tiêu</th><th class="n">Thời gian</th><th class="n">Đã gửi</th><th class="n">req/s</th><th class="n">2xx</th><th class="n">422</th><th class="n">429</th><th class="n">Lỗi</th><th class="n">p50</th><th class="n">p95</th><th class="n">p99</th><th>SLO</th></tr></thead>
+            <tbody id="histBody"><tr class="empty"><td colspan="16">Chưa có lần chạy nào.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
 
 <script>
-    const API_MARKET = "http://localhost:8082/api/v1";
-    const API_ORDER = "http://localhost:8083/api/v1";
-    const API_MATCH = "http://localhost:8084/api/v1";
-    const API_GATEWAY = "http://localhost:8081/api/v1";
-    const API_KEY = "demo-key";
+const API = { gw: '/p/8081', mkt: '/p/8082', ord: '/p/8083', mx: '/p/8084' };
+// KHÔNG giữ API key ở trình duyệt: proxy của server UI tự gắn ORDER_API_KEY (Secret trên k8s)
+// khi request thiếu header. Gửi cứng 'demo-key' ở đây = 401 ở mọi môi trường có key thật.
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 0) => v == null || v === '' ? '—' : Number(v).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const badge = (v) => v ? `<span class="badge b-${esc(v)}">${esc(v)}</span>` : '<span class="muted">—</span>';
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-    // Auto update clientOrderId with timestamp on load
-    document.getElementById("clientOrderId").value = "local-" + Date.now();
+/* ---------------------------------------------------- lý do từ chối
+ * Mã lấy từ OrderService.check()/rejectFallback (pre-trade) và TradingRules.validate() (matching).
+ * Thêm mã mới ở backend thì thêm một dòng ở đây; mã lạ vẫn hiện nguyên văn. */
+const REASONS = [
+  { code: 'NO_FRESH_MARKET_DATA', stage: 'pre-trade', short: 'Giá thị trường đã cũ',
+    text: (o) => `Không có giá ${o.symbol || ''} mới trong 10 giây gần nhất (order.max-data-age-ms). Hệ thống fail-safe: không chắc giá thì không nhận lệnh.`,
+    fix: (o) => ({ label: `Bơm 6 tick ${o.symbol} @ ${fmt(lastPx[o.symbol] || o.price)} rồi đặt lại`, run: () => quickPump(o.symbol, lastPx[o.symbol] || o.price) }) },
+  { code: 'RISK_LEVEL_HIGH', stage: 'pre-trade', short: 'Mã đang rủi ro cao',
+    text: (o, m) => `Biến động của ${o.symbol || 'mã'} vượt ngưỡng HIGH${m ? ' (volatility = ' + m + ')' : ''}. Chờ giá ổn định lại (EMA hội tụ) hoặc chọn mã khác.` ,
+    rx: /volatility=([\d.Ee-]+)/ },
+  { code: 'PRICE_DEVIATION', stage: 'pre-trade', short: 'Giá lệch xa giá thị trường',
+    text: (o, m) => `Giá đặt lệch ${m || '?'} so với giá thị trường, vượt ngưỡng order.max-price-deviation-pct.`,
+    rx: /([\d.]+% > [\d.]+%)/,
+    fix: (o) => lastPx[o.symbol] ? ({ label: `Đặt lại với giá thị trường ${fmt(lastPx[o.symbol], 2)}`, run: () => refill(o, { price: lastPx[o.symbol] }) }) : null },
+  { code: 'SYSTEM_UNAVAILABLE', stage: 'pre-trade', short: 'Hệ thống tạm ngừng nhận lệnh',
+    text: () => 'Circuit breaker orders-db đang mở hoặc DB lỗi. Lệnh bị từ chối để an toàn (fail-safe). Xem chấm health của "order" ở góc trên; breaker tự thử lại sau 10s.' },
+  { code: 'INVALID_LOT_SIZE', stage: 'matching', short: 'Khối lượng không đúng lô',
+    text: (o, m) => `Khối lượng ${fmt(o.quantity)} không chia hết cho lô ${m || 100}.`,
+    rx: /multiple of (\d+)/,
+    fix: (o, m) => { const lot = Number(m) || 100, q = Math.max(lot, Math.floor((o.quantity || 0) / lot) * lot); return { label: `Làm tròn xuống ${fmt(q)} rồi đặt lại`, run: () => refill(o, { quantity: q }) }; } },
+  { code: 'NO_REFERENCE_PRICE', stage: 'matching', short: 'Thiếu giá tham chiếu',
+    text: () => 'Matching không có giá tham chiếu để kiểm tra biên độ. Thường do lệnh được nhận khi chưa có giá thị trường.' },
+  { code: 'PRICE_OUT_OF_BAND', stage: 'matching', short: 'Giá ngoài biên độ',
+    text: (o, m) => `Giá lệch ${m || '?'} so với giá tham chiếu, vượt biên độ dao động của sàn (matching.price-band-pct).`,
+    rx: /([\d.]+% > [\d.]+%)/,
+    fix: (o) => (o.refPrice || lastPx[o.symbol]) ? ({ label: `Đặt lại với giá tham chiếu ${fmt(o.refPrice || lastPx[o.symbol], 2)}`, run: () => refill(o, { price: Number(o.refPrice || lastPx[o.symbol]) }) }) : null },
+  { code: 'MARKET_CLOSED', stage: 'matching', short: 'Ngoài giờ giao dịch',
+    text: () => 'Lệnh tới matching ngoài phiên (giờ Asia/Ho_Chi_Minh). Đặt lại trong phiên, hoặc tắt matching.session-check ở môi trường demo.' },
+];
+REASONS.push({ code: 'CANCELED_BY_USER', stage: 'người dùng', short: 'Đã huỷ', kind: 'info',
+  text: () => 'Lệnh được huỷ khi còn nằm trong outbox của order-service — chưa từng được gửi sang matching-engine, nên chắc chắn không khớp.' });
+function explainReason(reason) {
+  if (!reason) return null;
+  const def = REASONS.find(d => reason.startsWith(d.code));
+  if (!def) return { short: reason, text: () => '', raw: reason };
+  const m = def.rx ? (reason.match(def.rx) || [])[1] : undefined;
+  return { ...def, m, raw: reason };
+}
+// Khối giải thích dùng chung cho kết quả đặt lệnh và chi tiết lệnh. Nút sửa nhanh gắn qua data-fix.
+const fixes = [];
+function whyBlock(reason, order) {
+  const e = explainReason(reason);
+  if (!e) return '';
+  const fx = e.fix ? e.fix(order, e.m) : null;
+  if (fx) fixes.push(fx);
+  return `<div class="why ${e.kind || ''}"><b>${esc(e.short)}</b>${e.stage ? ` <span class="muted">· từ chối ở ${e.stage}</span>` : ''}
+    ${e.text(order, e.m) ? `<div>${esc(e.text(order, e.m))}</div>` : ''}
+    <code>${esc(e.raw)}</code>
+    ${fx ? `<div><button type="button" class="btn sm" data-fix="${fixes.length - 1}">${esc(fx.label)}</button></div>` : ''}</div>`;
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-fix]');
+  if (b && fixes[b.dataset.fix]) fixes[b.dataset.fix].run();
+  const o = ev.target.closest('[data-open]');
+  if (o) showDetail(o.dataset.open);
+  const c = ev.target.closest('[data-cancel]');
+  if (c) cancelOrder(c.dataset.cancel, c);
+});
+function refill(o, patch) {
+  const p = { ...o, ...patch };
+  $('tSymbol').value = p.symbol; $('tPrice').value = p.price; $('tQty').value = p.quantity;
+  if (p.accountId) $('tAccount').value = p.accountId;
+  setSide(p.side || 'BUY'); newId(); flashTicket();
+}
+async function quickPump(sym, px) {
+  $('pumpSym').value = sym; $('pumpPrice').value = px;
+  await pump();
+  refill({ symbol: sym, price: px, quantity: parseInt($('tQty').value, 10) || 100, side }, {});
+}
 
-    function fillForm(symbol, price, qty, side, idPrefix) {
-        document.getElementById("symbol").value = symbol;
-        document.getElementById("price").value = price;
-        document.getElementById("quantity").value = qty;
-        document.getElementById("side").value = side;
-        document.getElementById("clientOrderId").value = idPrefix + "-" + Date.now().toString().slice(-6);
-        // Add a highlight effect
-        const form = document.getElementById("orderForm");
-        form.style.transition = "background-color 0.3s";
-        form.style.backgroundColor = "#e8f4f8";
-        setTimeout(() => form.style.backgroundColor = "transparent", 300);
+async function api(url, opts = {}) {
+  try {
+    const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    const t = await r.text();
+    let body = t; try { body = t ? JSON.parse(t) : null; } catch (_) {}
+    return { ok: r.ok, status: r.status, body };
+  } catch (e) { return { ok: false, status: 0, body: String(e) }; }
+}
+
+/* ---------------------------------------------------------------- tabs */
+let activeTab = 'trade';
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  activeTab = b.dataset.tab;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + activeTab));
+  history.replaceState(null, '', activeTab === 'trade' ? '#' : '#' + activeTab);
+  if (activeTab === 'stress') pollStress();
+  else if (activeTab === 'ops') loadOps();
+  else { loadPriceHistory(); loadOrders(); loadKpis(); }
+});
+
+/* -------------------------------------------------------------- health */
+const SERVICES = [['market-gateway', '8081'], ['pricing-risk', '8082'], ['order', '8083'], ['matching', '8084']];
+// Trạng thái circuit breaker đọc từ metric resilience4j (actuator/metrics đã expose sẵn),
+// KHÔNG từ health: breaker mở là chuyện bình thường của fail-safe, không được kéo health xuống DOWN.
+const BREAKERS = { '8083': ['orders-db'] };
+async function breakerState(port, name) {
+  for (const st of ['open', 'half_open', 'forced_open']) {
+    const r = await api(`/p/${port}/actuator/metrics/resilience4j.circuitbreaker.state?tag=name:${name}&tag=state:${st}`);
+    if (!r.ok) return null;                                   // metric chưa có (chưa gọi lần nào) hoặc không expose
+    const v = (r.body.measurements || []).find(m => m.statistic === 'VALUE');
+    if (v && v.value >= 1) return st.toUpperCase();
+  }
+  return 'CLOSED';
+}
+async function health() {
+  const out = await Promise.all(SERVICES.map(async ([n, p]) => {
+    const r = await api(`/p/${p}/actuator/health`);
+    const body = r.body && typeof r.body === 'object' ? r.body : {};
+    // Actuator trả 503 kèm body khi DOWN → vẫn đọc được components
+    const overall = body.status || (r.ok ? 'UP' : null);
+    let st = overall === 'UP' ? 'up' : r.status === 0 || r.status === 502 ? 'down' : r.status === 404 || r.status === 401 ? 'unk' : 'down';
+    const comps = Object.entries(body.components || {}).filter(([k]) => !['livenessState', 'readinessState', 'ping'].includes(k));
+    const badComps = comps.filter(([, c]) => c.status !== 'UP').map(([k]) => k);
+    const brs = overall ? await Promise.all((BREAKERS[p] || []).map(async b => [b, await breakerState(p, b)])) : [];
+    const openBrs = brs.filter(([, s]) => s && s !== 'CLOSED');
+    if (st === 'up' && openBrs.length) st = 'unk';
+    const rows = [
+      ['tổng', overall || (r.status === 502 || r.status === 0 ? 'không kết nối được' : 'HTTP ' + r.status)],
+      ...comps.map(([k, c]) => [k, c.status]),
+      ...brs.map(([b, s]) => ['breaker ' + b, s || 'chưa có metric']),
+    ];
+    const tip = `<div class="tip">${rows.map(([k, v]) => `<div class="row"><span class="muted">${esc(k)}</span><span class="${v === 'UP' || v === 'CLOSED' ? 'up' : /OPEN|DOWN|OUT_OF|kết nối/.test(v) ? 'down' : ''}">${esc(v)}</span></div>`).join('')}
+      ${comps.length ? '' : '<div class="hint">Backend chưa bật <code>show-components</code> — chỉ thấy trạng thái tổng.</div>'}
+      ${openBrs.length ? '<div class="hint down">Breaker mở → mọi lệnh bị từ chối SYSTEM_UNAVAILABLE dù service vẫn UP.</div>' : ''}</div>`;
+    const sub = [...badComps, ...openBrs.map(([b, s]) => b + ' ' + s)].join(', ');
+    return `<span><span class="dot ${st}"></span>${n}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}${tip}</span>`;
+  }));
+  $('health').innerHTML = out.join('');
+}
+
+/* ------------------------------------------------------ observability */
+// Link do server UI cấp (env ZIPKIN_UI_URL, GRAFANA_UI_URL, PROMETHEUS_UI_URL) vì địa chỉ
+// khác nhau giữa compose và k8s; để trống env = ẩn link.
+let LINKS = {};
+async function loadLinks() {
+  const r = await api('/ui-config');
+  LINKS = r.ok && r.body && r.body.links ? r.body.links : {};
+  const names = { zipkin: 'Zipkin', grafana: 'Grafana', prometheus: 'Prometheus' };
+  $('obsLinks').innerHTML = Object.entries(names).filter(([k]) => LINKS[k])
+    .map(([k, l]) => `<a href="${esc(LINKS[k])}" target="_blank" rel="noopener">${l} ↗</a>`).join('');
+}
+function zipkinSearch(service, sinceMs) {
+  if (!LINKS.zipkin) return '';
+  const qs = new URLSearchParams({ serviceName: service, lookback: '900000', endTs: String((sinceMs || Date.now()) + 60000), limit: '20' });
+  return `${LINKS.zipkin.replace(/\/$/, '')}/zipkin/?${qs}`;
+}
+
+/* -------------------------------------------------------------- market */
+const lastPx = {};
+async function loadMarket() {
+  const r = await api(`${API.mkt}/api/v1/marketdata`);
+  const tb = $('mktBody');
+  if (!r.ok) { tb.innerHTML = `<tr class="empty"><td colspan="7">Không lấy được dữ liệu (HTTP ${r.status || 'lỗi mạng'}) — pricing-risk-service có đang chạy?</td></tr>`; return; }
+  const rows = Object.entries(r.body || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  $('mktInfo').textContent = `${rows.length} mã · ${new Date().toLocaleTimeString('vi-VN')}`;
+  if (!rows.length) { tb.innerHTML = `<tr class="empty"><td colspan="7">Chưa có giá. Bơm tick cho DEMO1 ở panel “Kịch bản nhanh”.</td></tr>`; return; }
+  tb.innerHTML = rows.map(([sym, d]) => {
+    const prev = lastPx[sym], px = Number(d.lastPrice);
+    const cls = prev == null || prev === px ? '' : px > prev ? 'flash-up' : 'flash-down';
+    const dir = prev == null || prev === px ? '' : px > prev ? 'up' : 'down';
+    lastPx[sym] = px;
+    const age = (Date.now() - d.calcTime) / 1000;
+    const ageTxt = age < 0 ? '0s' : age < 60 ? age.toFixed(0) + 's' : Math.floor(age / 60) + 'm';
+    return `<tr class="${cls}" data-sym="${esc(sym)}" data-px="${px}">
+      <td><b>${esc(sym)}</b></td><td class="n ${dir}">${fmt(px, 2)}</td><td class="n">${fmt(d.emaPrice, 2)}</td>
+      <td class="n">${fmt(d.volatility, 4)}</td><td class="n">${fmt(d.var95, 2)}</td><td>${badge(d.riskLevel)}</td>
+      <td class="n ${age > 10 ? 'down' : 'muted'}" title="${age > 10 ? 'Quá 10s — pre-trade risk có thể coi là cũ' : ''}">${ageTxt}</td></tr>`;
+  }).join('');
+  tb.querySelectorAll('tr[data-sym]').forEach(tr => tr.onclick = () => {
+    $('tSymbol').value = tr.dataset.sym; $('tPrice').value = tr.dataset.px; flashTicket();
+    chartSym = tr.dataset.sym; loadPriceHistory();
+  });
+  if (!chartSym) { chartSym = (rows.find(([s]) => s === 'DEMO1') || rows[0])[0]; loadPriceHistory(); }
+}
+
+let chartSym = null;
+async function loadPriceHistory() {
+  if (!chartSym) return;
+  $('pxTitle').textContent = chartSym;
+  const r = await api(`${API.mkt}/api/v1/marketdata/${encodeURIComponent(chartSym)}/history?limit=120`);
+  const rows = r.ok && Array.isArray(r.body) ? r.body.slice().sort((a, b) => new Date(a.snapTime) - new Date(b.snapTime)) : [];
+  if (!r.ok) $('pxInfo').textContent = `Không lấy được lịch sử (HTTP ${r.status || 'lỗi mạng'})`;
+  else if (!rows.length) $('pxInfo').textContent = 'Chưa có snapshot nào được lưu cho mã này';
+  else {
+    const last = rows[rows.length - 1];
+    $('pxInfo').innerHTML = `${rows.length} snapshot gần nhất · ${badge(last.riskLevel)}`;
+  }
+  const t0 = rows.length ? new Date(rows[0].snapTime).getTime() : 0;
+  const xs = rows.map(x => (new Date(x.snapTime).getTime() - t0) / 1000);
+  drawLines($('chartPx'), $('legPx'), xs, [
+    { label: 'Giá', color: css('--info'), data: rows.map(x => Number(x.lastPrice)) },
+    { label: 'EMA', color: css('--warn'), data: rows.map(x => Number(x.emaPrice)), dash: true },
+  ], 'px', { fitY: true, xFmt: (x) => new Date(t0 + x * 1000).toLocaleTimeString('vi-VN') });
+}
+
+/* ---------------------------------------------------------- order book */
+let page = 0, totalPages = 1, selectedId = null, lastOrders = [], lastOrdersLoad = 0;
+function rangeFrom(v) {
+  if (!v) return null;
+  if (v === 'today') { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+  return new Date(Date.now() - Number(v) * 60000);
+}
+async function loadOrders() {
+  const qs = new URLSearchParams({ page, size: 25 });
+  if ($('fStatus').value) qs.set('status', $('fStatus').value);
+  if ($('fAccount').value.trim()) qs.set('accountId', $('fAccount').value.trim());
+  if ($('fSymbol').value.trim()) qs.set('symbol', $('fSymbol').value.trim().toUpperCase());
+  if ($('fSide').value) qs.set('side', $('fSide').value);
+  const from = rangeFrom($('fRange').value);
+  if (from) qs.set('from', from.toISOString());
+  lastOrdersLoad = Date.now();
+  const r = await api(`${API.ord}/api/v1/orders?${qs}`);
+  const tb = $('ordBody');
+  if (r.status === 429) { $('ordInfo').textContent = 'Bị rate limit (429) — đang có tải lớn, thử lại sau.'; return; }
+  if (!r.ok) { tb.innerHTML = `<tr class="empty"><td colspan="11">Không lấy được sổ lệnh (HTTP ${r.status || 'lỗi mạng'})</td></tr>`; return; }
+  const meta = r.body.page || r.body;
+  totalPages = Math.max(1, meta.totalPages || 1);
+  const list = r.body.content || [];
+  lastOrders = list;
+  $('ordInfo').textContent = `Trang ${(meta.number ?? page) + 1}/${totalPages} · ${fmt(meta.totalElements)} lệnh`;
+  $('prevPg').disabled = page <= 0; $('nextPg').disabled = page >= totalPages - 1;
+  if (!list.length) { tb.innerHTML = `<tr class="empty"><td colspan="11">Không có lệnh nào.</td></tr>`; return; }
+  tb.innerHTML = list.map(o => {
+    const age = o.status === 'ACCEPTED' && o.createdAt ? (Date.now() - new Date(o.createdAt)) / 1000 : 0;
+    const stuck = age > STUCK_SEC;
+    const why = explainReason(o.reason);
+    return `<tr data-id="${esc(o.clientOrderId)}" class="${o.clientOrderId === selectedId ? 'sel' : ''} ${stuck ? 'stuck' : ''}"
+      ${stuck ? `title="ACCEPTED đã ${fmtAge(age)} chưa khớp — có thể kẹt"` : ''}>
+    <td class="num muted">${o.createdAt ? new Date(o.createdAt).toLocaleTimeString('vi-VN') : '—'}${stuck ? `<span class="stuck-ico">⚠ ${fmtAge(age)}</span>` : ''}</td>
+    <td class="num">${esc(o.clientOrderId)}</td><td class="num">${esc(o.accountId)}</td><td><b>${esc(o.symbol)}</b></td>
+    <td>${badge(o.side)}</td><td class="n">${fmt(o.price, 2)}</td><td class="n">${fmt(o.quantity)}</td>
+    <td>${badge(o.status)}</td><td class="n">${o.filledQty ? fmt(o.filledQty) + ' @ ' + fmt(o.avgFillPrice, 2) : '<span class="muted">—</span>'}</td>
+    <td>${badge(o.riskLevel)}</td><td class="muted" title="${esc(o.reason)}">${why ? esc(why.short) : ''}</td></tr>`;
+  }).join('');
+  tb.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => showDetail(tr.dataset.id));
+}
+$('prevPg').onclick = () => { if (page > 0) { page--; loadOrders(); } };
+$('nextPg').onclick = () => { if (page < totalPages - 1) { page++; loadOrders(); } };
+$('fStatus').onchange = () => { page = 0; loadOrders(); };
+$('fAccount').onchange = () => { page = 0; loadOrders(); };
+['fSymbol', 'fSide', 'fRange'].forEach(id => $(id).onchange = () => { page = 0; loadOrders(); });
+$('ordSearch').onkeydown = (e) => { if (e.key === 'Enter' && e.target.value.trim()) showDetail(e.target.value.trim()); };
+
+function exportOrders() {
+  if (!lastOrders.length) return;
+  const cols = ['createdAt', 'updatedAt', 'orderId', 'clientOrderId', 'accountId', 'symbol', 'side', 'price', 'quantity', 'status', 'filledQty', 'avgFillPrice', 'refPrice', 'riskLevel', 'reason'];
+  const cell = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const csv = [cols.join(','), ...lastOrders.map(o => cols.map(c => cell(o[c])).join(','))].join('\n') + '\n';
+  download(new Blob([csv], { type: 'text/csv' }), `orders-page${page + 1}-${Date.now()}.csv`);
+}
+
+const STUCK_SEC = 10;   // ACCEPTED quá ngưỡng này mà chưa FILLED/REJ_MATCH = saga có vấn đề (bình thường < 1s)
+const fmtAge = (s) => s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.floor(s / 60) + 'm' + String(Math.round(s % 60)).padStart(2, '0') : Math.floor(s / 3600) + 'h';
+
+const kpi = (l, v, s, color) => `<div class="kpi"><div class="l">${l}</div><div class="v ${color}">${v == null ? '—' : v}</div><div class="s">${s}</div></div>`;
+const STATUS_KPI = [['FILLED', 'Đã khớp'], ['ACCEPTED', 'Chờ khớp'], ['REJECTED', 'Từ chối pre-trade'], ['REJ_MATCH', 'Từ chối khi khớp'], ['CANCELED', 'Đã huỷ']];
+
+// Một request GET /orders/stats thay cho 5 lần đếm theo từng trạng thái.
+async function loadKpis() {
+  const r = await api(`${API.ord}/api/v1/orders/stats`);
+  if (r.status === 429) return;                  // giữ số cũ khi đang bị rate limit
+  if (r.status === 404) return loadKpisLegacy(); // order-service bản cũ chưa có /stats
+  if (!r.ok) { $('orderKpis').innerHTML = kpi('Thống kê', null, 'HTTP ' + (r.status || 'lỗi mạng'), 'down'); return; }
+  const st = r.body, by = st.byStatus || {}, all = st.total;
+  const age = st.oldestAcceptedAgeMs / 1000;
+  $('orderKpis').innerHTML = kpi('Tổng lệnh', fmt(all), 'mọi trạng thái', '') + STATUS_KPI.map(([s, l]) => {
+    const v = by[s] || 0;
+    const color = s === 'FILLED' ? 'up' : s.startsWith('REJ') ? 'down' : '';
+    return kpi(l, fmt(v), s + (all ? ` · ${(100 * v / all).toFixed(1)}%` : ''), color);
+  }).join('') + kpi('Treo lâu nhất', st.oldestAcceptedAt ? fmtAge(age) : '0',
+      st.oldestAcceptedAt ? (age > STUCK_SEC ? 'ACCEPTED > ' + STUCK_SEC + 's' : 'ACCEPTED cũ nhất') : 'không có lệnh chờ',
+      age > STUCK_SEC ? 'down' : '');
+  if (!st.oldestAcceptedAt || age <= STUCK_SEC) { renderStuck(null); return; }
+  // Lấy chính lệnh cũ nhất: sort DESC + to = mốc của nó + 1ms -> phần tử đầu tiên
+  const o = await api(`${API.ord}/api/v1/orders?status=ACCEPTED&size=1&to=${encodeURIComponent(new Date(new Date(st.oldestAcceptedAt).getTime() + 1).toISOString())}`);
+  const ord = o.ok && o.body.content && o.body.content[0];
+  renderStuck(ord ? { order: ord, count: by.ACCEPTED, age, outboxPending: st.outboxPending, outboxAge: st.outboxOldestAgeMs / 1000 } : null);
+}
+
+async function loadKpisLegacy() {
+  // Backend cũ: 4 request, tổng = cộng 4 trạng thái. Mỗi GET ăn chung hạn mức RateLimiter với POST.
+  const keys = [['FILLED', 'Đã khớp'], ['ACCEPTED', 'Chờ khớp'], ['REJECTED', 'Từ chối pre-trade'], ['REJ_MATCH', 'Từ chối khi khớp']];
+  const res = await Promise.all(keys.map(([s]) => api(`${API.ord}/api/v1/orders?size=1&status=${s}`)));
+  if (res.some(r => r.status === 429)) return; // giữ số cũ khi đang bị rate limit
+  const tot = (r) => r.ok ? (r.body.page || r.body).totalElements : null;
+  const vals = res.map(tot);
+  const all = vals.some(v => v == null) ? null : vals.reduce((a, b) => a + b, 0);
+  const stuck = await oldestAccepted(res[1]);
+  $('orderKpis').innerHTML = kpi('Tổng lệnh', all == null ? null : fmt(all), 'mọi trạng thái', '') + keys.map(([s, l], i) => {
+    const v = vals[i];
+    const pct = all ? ` · ${(100 * v / all).toFixed(1)}%` : '';
+    const color = s === 'FILLED' ? 'up' : s.startsWith('REJ') ? 'down' : '';
+    return kpi(l, v == null ? null : fmt(v), s + pct, color);
+  }).join('') + kpi('Treo lâu nhất', stuck ? fmtAge(stuck.age) : vals[1] === 0 ? '0' : '—',
+      stuck ? (stuck.age > STUCK_SEC ? 'ACCEPTED > ' + STUCK_SEC + 's' : 'ACCEPTED cũ nhất') : 'không có lệnh chờ',
+      stuck && stuck.age > STUCK_SEC ? 'down' : '');
+  renderStuck(stuck);
+}
+
+// Lệnh ACCEPTED cũ nhất = trang cuối khi sort createdAt DESC với size=1. Chỉ tốn thêm 1 request
+// và bắt được cả lệnh kẹt nằm ngoài trang sổ lệnh đang xem.
+async function oldestAccepted(countRes) {
+  const n = countRes && countRes.ok ? (countRes.body.page || countRes.body).totalElements : 0;
+  if (!n) return null;
+  const r = await api(`${API.ord}/api/v1/orders?size=1&status=ACCEPTED&page=${n - 1}`);
+  const o = r.ok && r.body.content && r.body.content[0];
+  return o && o.createdAt ? { order: o, count: n, age: (Date.now() - new Date(o.createdAt)) / 1000 } : null;
+}
+function renderStuck(s) {
+  const el = $('stuckBanner');
+  if (!s || s.age <= STUCK_SEC) { el.innerHTML = ''; return; }
+  // Có số liệu outbox (backend mới) thì chỉ ra lệnh đang kẹt ở CHẶNG nào của saga
+  const where = s.outboxPending == null ? 'Kiểm tra Kafka, outbox relay của order-service và matching-engine.'
+    : s.outboxPending > 0 && s.outboxAge > STUCK_SEC
+      ? `<b>Kẹt ở outbox của order-service</b> (${fmt(s.outboxPending)} event chưa lên Kafka, cũ nhất ${fmtAge(s.outboxAge)}) — Kafka không nhận hoặc relay lỗi. Lệnh ở chặng này <b>còn huỷ được</b>.`
+      : '<b>Event đã lên Kafka</b> nhưng chưa có execution report — kiểm tra matching-engine (lag của stock.orders) và outbox của matching ở tab Vận hành.';
+  el.innerHTML = `<div class="banner warn">⚠ Lệnh <span class="num">${esc(s.order.clientOrderId)}</span> đã ACCEPTED ${fmtAge(s.age)} mà chưa có kết quả khớp
+    (${fmt(s.count)} lệnh đang chờ). ${where}
+    <span class="acts">${s.outboxPending > 0 && s.outboxAge > STUCK_SEC ? `<button class="btn sm danger" data-cancel="${esc(s.order.clientOrderId)}">Huỷ lệnh này</button>` : ''}
+    <button class="btn sm" data-open="${esc(s.order.clientOrderId)}">Xem lệnh</button>
+    <button class="btn sm" onclick="$('fStatus').value='ACCEPTED';page=0;loadOrders()">Lọc ACCEPTED</button></span></div>`;
+}
+
+async function showDetail(id) {
+  selectedId = id;
+  document.querySelectorAll('#ordBody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
+  $('detailCard').style.display = '';
+  $('detailBody').innerHTML = '<span class="muted">Đang tải…</span>';
+  const [o, e] = await Promise.all([api(`${API.ord}/api/v1/orders/${encodeURIComponent(id)}`), api(`${API.mx}/api/v1/executions/${encodeURIComponent(id)}`)]);
+  const ord = o.ok ? o.body : null;
+  const cancelBtn = ord && ord.status === 'ACCEPTED' ? ` <button class="btn sm danger" data-cancel="${esc(ord.clientOrderId)}" title="Chỉ huỷ được khi lệnh chưa được gửi sang matching-engine">Huỷ lệnh</button>` : '';
+  const left = ord ? `<div><div class="title" style="font-weight:700;margin-bottom:8px">order-service ${badge(ord.status)}${cancelBtn}</div><dl class="kv">
+      ${['orderId', 'clientOrderId', 'accountId', 'symbol', 'side', 'price', 'quantity', 'refPrice', 'riskLevel', 'filledQty', 'avgFillPrice', 'reason', 'createdAt', 'updatedAt']
+        .map(k => `<dt>${k}</dt><dd>${esc(ord[k] ?? '—')}</dd>`).join('')}</dl></div>`
+    : `<div class="muted">Không tìm thấy lệnh (HTTP ${o.status}).</div>`;
+  const why = ord && ord.reason ? `<div style="grid-column:1/-1">${whyBlock(ord.reason, ord)}</div>` : '';
+  const age = ord && ord.status === 'ACCEPTED' && ord.createdAt ? (Date.now() - new Date(ord.createdAt)) / 1000 : 0;
+  const stuck = age > STUCK_SEC ? `<div style="grid-column:1/-1" class="banner warn">Lệnh ACCEPTED đã ${fmtAge(age)} chưa có kết quả khớp — saga có thể bị kẹt (Kafka, outbox relay hoặc matching-engine).
+      ${LINKS.zipkin ? `<a href="${esc(zipkinSearch('order-service', new Date(ord.createdAt).getTime()))}" target="_blank" rel="noopener">Xem trace quanh thời điểm đặt ↗</a>` : ''}</div>` : '';
+  const ex = e.ok && Array.isArray(e.body) ? e.body : null;
+  const right = `<div><div style="font-weight:700;margin-bottom:8px">matching-engine — ${ex ? ex.length + ' execution' : 'lỗi HTTP ' + e.status}
+      ${ex && ex.length > 1 ? '<span class="badge b-REJECTED">VI PHẠM IDEMPOTENCY</span>' : ''}</div>
+    ${ex && ex.length ? `<table><thead><tr><th>Exec ID</th><th class="n">Giá khớp</th><th class="n">KL</th><th>Thời gian</th></tr></thead><tbody>
+      ${ex.map(x => `<tr><td class="num">${esc(x.id)}</td><td class="n">${fmt(x.fillPrice, 2)}</td><td class="n">${fmt(x.quantity)}</td><td class="num muted">${new Date(x.execTime).toLocaleTimeString('vi-VN')}</td></tr>`).join('')}
+      </tbody></table>` : `<p class="muted">${ord && ord.status === 'ACCEPTED' ? 'Chưa khớp — saga đang chạy, thử lại sau giây lát.' : 'Không có execution (lệnh bị từ chối thì không xuống matching).'}</p>`}</div>`;
+  $('detailBody').innerHTML = `<div style="grid-column:1/-1" id="cancelMsg">${pendingCancelMsg}</div>` + stuck + why + left + right;
+  pendingCancelMsg = '';
+}
+let pendingCancelMsg = '';
+async function cancelOrder(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang huỷ…'; }
+  const r = await api(`${API.ord}/api/v1/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+  const b = r.body && typeof r.body === 'object' ? r.body : {};
+  pendingCancelMsg = r.ok ? `<div class="banner ok msg">Đã huỷ lệnh ${esc(id)} — lệnh chưa từng rời order-service.</div>`
+    : r.status === 409 ? `<div class="banner warn msg"><b>Không huỷ được</b> (${esc(b.code || '409')}): ${esc(b.error || '')}</div>`
+    : r.status === 404 ? `<div class="banner err msg">order-service chưa hỗ trợ huỷ lệnh hoặc không tìm thấy lệnh (HTTP 404).</div>`
+    : `<div class="banner err msg">Lỗi HTTP ${r.status || 'mạng'} khi huỷ.</div>`;
+  await showDetail(id);   // hiện kết quả trong thẻ Chi tiết (kể cả khi bấm từ banner)
+  loadOrders(); loadKpis();
+}
+function closeDetail() { selectedId = null; $('detailCard').style.display = 'none'; document.querySelectorAll('#ordBody tr.sel').forEach(tr => tr.classList.remove('sel')); }
+
+/* -------------------------------------------------------------- ticket */
+let side = 'BUY', lastPayload = null;
+document.querySelectorAll('.sides button').forEach(b => b.onclick = () => setSide(b.dataset.side));
+function setSide(s) {
+  side = s;
+  document.querySelectorAll('.sides button').forEach(b => b.classList.toggle('on', b.dataset.side === s));
+  $('placeBtn').className = 'btn wide ' + s;
+  $('placeBtn').textContent = s === 'BUY' ? 'MUA' : 'BÁN';
+}
+function newId() { $('tId').value = 'web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6); }
+function flashTicket() { const f = $('ticket'); f.style.transition = 'opacity .15s'; f.style.opacity = .4; setTimeout(() => f.style.opacity = 1, 150); }
+function scenario(sym, px, qty, s) { $('tSymbol').value = sym; $('tPrice').value = px; $('tQty').value = qty; setSide(s); newId(); flashTicket(); }
+
+$('ticket').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const payload = {
+    clientOrderId: $('tId').value.trim(), symbol: $('tSymbol').value.trim().toUpperCase(), side,
+    price: parseFloat($('tPrice').value), quantity: parseInt($('tQty').value, 10), accountId: $('tAccount').value.trim()
+  };
+  await submitOrder(payload, false);
+  newId();
+};
+function resend() {
+  if (!lastPayload) { $('ticketResult').innerHTML = `<div class="result muted">Chưa có lệnh nào để gửi lại.</div>`; return; }
+  submitOrder(lastPayload, true);
+}
+
+async function submitOrder(payload, isRetry) {
+  lastPayload = payload;
+  const box = $('ticketResult');
+  box.innerHTML = `<div class="result">Đang gửi…</div>`;
+  const t0 = performance.now();
+  const r = await api(`${API.ord}/api/v1/orders`, { method: 'POST', body: JSON.stringify(payload) });
+  const ms = (performance.now() - t0).toFixed(0);
+  const head = `<div class="title">${isRetry ? 'Gửi lại' : 'Kết quả'} <span class="num muted" style="font-weight:400">HTTP ${r.status} · ${ms} ms</span></div>`;
+  if (r.status === 0 || r.status === 502) { box.innerHTML = `<div class="result">${head}<span class="down">Không kết nối được order-service.</span></div>`; return; }
+  if (r.status === 429) { box.innerHTML = `<div class="result">${head}<span class="down">Bị rate limit (429).</span></div>`; return; }
+  if (r.status === 400 || r.status === 401) { box.innerHTML = `<div class="result">${head}<span class="down">${esc(typeof r.body === 'string' ? r.body : JSON.stringify(r.body))}</span></div>`; return; }
+  const b = r.body || {};
+  const accepted = b.status === 'ACCEPTED';
+  box.innerHTML = `<div class="result">${head}
+    <div class="steps" id="lcSteps">
+      <span class="step ${accepted ? 'done' : 'fail'}">pre-trade ${accepted ? '✓' : '✗'}</span>›
+      <span class="step ${accepted ? 'wait' : ''}" id="lcMatch">matching…</span>
+    </div>
+    ${!accepted ? whyBlock(b.reason, { ...payload, refPrice: b.refPrice }) : ''}
+    <dl class="kv"><dt>clientOrderId</dt><dd>${esc(b.clientOrderId)}</dd><dt>orderId</dt><dd>${esc(b.orderId)}</dd>
+    <dt>giá tham chiếu</dt><dd>${fmt(b.refPrice, 2)}</dd><dt>rủi ro</dt><dd>${esc(b.riskLevel ?? '—')}</dd></dl>
+    ${isRetry ? `<p class="hint">Server trả lại nguyên kết quả lần đầu (orderId không đổi) → idempotency OK.</p>` : ''}
+  </div>`;
+  if (!accepted) { $('lcMatch').textContent = 'không xuống matching'; }
+  else trackLifecycle(b.clientOrderId);
+  loadOrders(); loadKpis();
+}
+
+const waiters = new Map();
+function sleepOrEvent(id, ms) {
+  return new Promise(res => {
+    const t = setTimeout(() => { waiters.delete(id); res(); }, ms);
+    waiters.set(id, () => { clearTimeout(t); waiters.delete(id); res(); });
+  });
+}
+async function trackLifecycle(id) {
+  const start = Date.now();
+  while (Date.now() - start < 15000) {
+    // Có SSE: chờ sự kiện của chính lệnh này (tối đa 3s rồi vẫn hỏi lại cho chắc); không có: poll 600ms
+    await sleepOrEvent(id, sseUp ? 3000 : 600);
+    const el = $('lcMatch'); if (!el) return;
+    const r = await api(`${API.ord}/api/v1/orders/${encodeURIComponent(id)}`);
+    if (!r.ok) continue;
+    const st = r.body.status;
+    if (st === 'FILLED') { el.className = 'step done'; el.textContent = `khớp ${fmt(r.body.filledQty)} @ ${fmt(r.body.avgFillPrice, 2)} ✓ (${((Date.now() - start) / 1000).toFixed(1)}s)`; loadOrders(); loadKpis(); return; }
+    if (st === 'CANCELED') { el.className = 'step'; el.textContent = 'đã huỷ trước khi sang matching'; return; }
+    if (st === 'REJ_MATCH') {
+      el.className = 'step fail'; el.textContent = 'matching từ chối';
+      el.closest('.result').insertAdjacentHTML('beforeend', whyBlock(r.body.reason, r.body));
+      loadOrders(); loadKpis(); return;
     }
+  }
+  const el = $('lcMatch'); if (el) { el.className = 'step wait'; el.textContent = 'quá 15s chưa có kết quả — kiểm tra Kafka/matching-engine'; }
+}
 
-    // Fetch Market Data
-    async function fetchMarketData() {
-        try {
-            const res = await fetch(`${API_MARKET}/marketdata`);
-            const data = await res.json();
-            const tbody = document.getElementById("market-data-body");
-            tbody.innerHTML = "";
-            
-            if (Object.keys(data).length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="text-center">No market data available yet. Please wait or pump some ticks.</td></tr>`;
-                return;
-            }
+async function pump() {
+  const sym = $('pumpSym').value.trim().toUpperCase(), px = parseFloat($('pumpPrice').value);
+  const ticks = Array.from({ length: 6 }, () => ({ symbol: sym, price: px, volume: 1000, eventTime: Date.now() }));
+  const r = await api(`${API.gw}/api/v1/ticks/batch`, { method: 'POST', body: JSON.stringify(ticks) });
+  $('pumpMsg').innerHTML = r.ok ? `<span class="up">Đã bơm 6 tick ${esc(sym)} @ ${fmt(px)} — giá xuất hiện trong ~1s.</span>` : `<span class="down">Lỗi HTTP ${r.status} — market-gateway có đang chạy?</span>`;
+  setTimeout(loadMarket, 800); setTimeout(loadMarket, 2000);
+}
 
-            for (const [symbol, info] of Object.entries(data)) {
-                const tr = document.createElement("tr");
-                const timeStr = new Date(info.calcTime).toLocaleTimeString();
-                const riskClass = `risk-${info.riskLevel}`;
-                
-                tr.innerHTML = `
-                    <td><strong>${symbol}</strong></td>
-                    <td>${info.lastPrice.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                    <td>${(info.emaPrice || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
-                    <td>${(info.volatility || 0).toFixed(2)}</td>
-                    <td>${(info.var95 || 0).toFixed(2)}</td>
-                    <td class="${riskClass}">${info.riskLevel || 'N/A'}</td>
-                    <td>${timeStr}</td>
-                `;
-                // Suggest price & symbol when clicking a row
-                tr.style.cursor = "pointer";
-                tr.onclick = () => {
-                    document.getElementById("symbol").value = symbol;
-                    document.getElementById("price").value = info.lastPrice;
-                }
-                tbody.appendChild(tr);
-            }
-        } catch (error) {
-            console.error("Market data fetch error:", error);
-            document.getElementById("market-data-body").innerHTML = 
-                `<tr><td colspan="7" class="text-danger text-center">Failed to fetch. Are the services running on localhost? CORS issue?</td></tr>`;
-        }
-    }
+/* ----------------------------------------------------- realtime (SSE) */
+// order-service gom thay đổi trạng thái lệnh mỗi 500ms rồi đẩy qua SSE (Redis pub/sub giữa các pod).
+// Sự kiện chỉ là "nên tải lại" — dữ liệu vẫn đọc qua GET. Mất kết nối thì quay về poll 4s.
+let sse = null, sseUp = false, stressBusy = false, refreshTimer = null;
+function connectStream() {
+  if (!window.EventSource) return;
+  sse = new EventSource(`${API.ord}/api/v1/orders/stream`);
+  sse.addEventListener('hello', () => { sseUp = true; renderLive(); });
+  sse.addEventListener('orders', (ev) => {
+    sseUp = true;
+    let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
+    for (const o of d.events || []) { const w = waiters.get(o.clientOrderId); if (w) w(o); }
+    scheduleRefresh();
+  });
+  sse.onerror = () => {
+    sseUp = false; renderLive();
+    // Lỗi mạng: EventSource tự nối lại. HTTP khác 200 (backend cũ 404, quá tải 503): nó ĐÓNG hẳn -> tự thử lại sau 30s
+    if (sse.readyState === 2) setTimeout(connectStream, 30000);
+  };
+}
+function renderLive() {
+  $('liveDot').innerHTML = sseUp ? '<span class="up" title="Nhận thay đổi trạng thái lệnh qua SSE">● realtime</span>'
+    : '<span class="muted" title="Không có kết nối SSE — tự làm mới mỗi 4 giây">○ poll 4s</span>';
+}
+function scheduleRefresh() {
+  if (refreshTimer || stressBusy || activeTab !== 'trade' || document.hidden || !$('autoOrders').checked) return;
+  refreshTimer = setTimeout(() => { refreshTimer = null; loadOrders(); loadKpis(); loadPositions(true); }, 700);
+}
 
-    setInterval(fetchMarketData, 5000);
-    fetchMarketData();
+/* ------------------------------------------------------------ danh mục */
+async function loadAccounts() {
+  const r = await api(`${API.ord}/api/v1/accounts?limit=30`);
+  if (r.ok && Array.isArray(r.body)) $('accList').innerHTML = r.body.map(a => `<option value="${esc(a.accountId)}">${fmt(a.orders)} lệnh</option>`).join('');
+}
+async function loadPositions(quiet) {
+  const acc = $('posAccount').value.trim();
+  const tb = $('posBody');
+  if (!acc) { if (!quiet) tb.innerHTML = '<tr class="empty"><td colspan="8">Chọn tài khoản để xem.</td></tr>'; return; }
+  const r = await api(`${API.ord}/api/v1/accounts/${encodeURIComponent(acc)}/positions`);
+  if (r.status === 429) return;
+  if (!r.ok) { tb.innerHTML = `<tr class="empty"><td colspan="8">Không lấy được danh mục (HTTP ${r.status || 'lỗi mạng'})${r.status === 404 ? ' — order-service chưa có API vị thế' : ''}</td></tr>`; return; }
+  const list = r.body || [];
+  if (!list.length) { tb.innerHTML = `<tr class="empty"><td colspan="8">Tài khoản ${esc(acc)} chưa có lệnh nào khớp.</td></tr>`; return; }
+  let tMv = 0, tUn = 0, tRe = 0, missing = false;
+  const rows = list.map(p => {
+    const mkt = lastPx[p.symbol], net = p.netQty;
+    const avgB = p.avgBuyPrice == null ? null : Number(p.avgBuyPrice), avgS = p.avgSellPrice == null ? null : Number(p.avgSellPrice);
+    let mv = null, un = null;
+    if (mkt != null) {
+      mv = net * mkt;
+      un = net > 0 ? net * (mkt - avgB) : net < 0 ? -net * (avgS - mkt) : 0;
+      tMv += mv; tUn += un;
+    } else if (net !== 0) missing = true;
+    tRe += Number(p.realizedPnl || 0);
+    const pnl = (v) => v == null ? '<span class="muted">—</span>' : `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${fmt(v, 0)}</span>`;
+    return `<tr data-sym="${esc(p.symbol)}"><td><b>${esc(p.symbol)}</b></td>
+      <td class="n ${net < 0 ? 'down' : ''}">${fmt(net)}</td>
+      <td class="n">${p.buyQty ? fmt(p.buyQty) + ' @ ' + fmt(avgB, 2) : '<span class="muted">—</span>'}</td>
+      <td class="n">${p.sellQty ? fmt(p.sellQty) + ' @ ' + fmt(avgS, 2) : '<span class="muted">—</span>'}</td>
+      <td class="n">${mkt == null ? '<span class="muted" title="Không có giá trong bảng giá">—</span>' : fmt(mkt, 2)}</td>
+      <td class="n">${mv == null ? '<span class="muted">—</span>' : fmt(mv, 0)}</td>
+      <td class="n">${pnl(un)}</td><td class="n">${pnl(Number(p.realizedPnl || 0))}</td></tr>`;
+  });
+  const sg = (v) => `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${fmt(v, 0)}</span>`;
+  tb.innerHTML = rows.join('') + `<tr class="total"><td colspan="5">Tổng${missing ? ' <span class="muted" style="font-weight:400">(thiếu giá một số mã)</span>' : ''}</td>
+    <td class="n">${fmt(tMv, 0)}</td><td class="n">${sg(tUn)}</td><td class="n">${sg(tRe)}</td></tr>`;
+  tb.querySelectorAll('tr[data-sym]').forEach(tr => tr.onclick = () => { $('fSymbol').value = tr.dataset.sym; $('fAccount').value = acc; page = 0; loadOrders(); });
+}
+$('posAccount').onchange = () => loadPositions();
 
-    // Place order
-    document.getElementById("orderForm").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        
-        const payload = {
-            clientOrderId: document.getElementById("clientOrderId").value,
-            symbol: document.getElementById("symbol").value,
-            side: document.getElementById("side").value,
-            price: parseFloat(document.getElementById("price").value),
-            quantity: parseInt(document.getElementById("quantity").value),
-            accountId: document.getElementById("accountId").value
-        };
-        
-        const resDiv = document.getElementById("order-result");
-        resDiv.style.display = "block";
-        resDiv.innerHTML = `<div class="alert alert-info py-2">Sending...</div>`;
-        
-        try {
-            const res = await fetch(`${API_ORDER}/orders`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-API-KEY": API_KEY
-                },
-                body: JSON.stringify(payload)
-            });
-            
-            const data = await res.json();
-            
-            if (res.ok) {
-                resDiv.innerHTML = `<div class="alert alert-success py-2">
-                    <strong>Status:</strong> ${data.status} <br>
-                    <strong>ID:</strong> ${data.clientOrderId}
-                </div>`;
-                // Set exec search box
-                document.getElementById("execOrderId").value = data.clientOrderId;
-                
-                // Refresh execution slightly after
-                setTimeout(fetchExecution, 2000);
-                setTimeout(fetchExecution, 5000);
-            } else {
-                resDiv.innerHTML = `<div class="alert alert-danger py-2">
-                    <strong>Error (Rejection):</strong> <code>${data.reason || JSON.stringify(data)}</code>
-                </div>`;
-            }
-        } catch (error) {
-            console.error(error);
-            resDiv.innerHTML = `<div class="alert alert-danger py-2">Connection failed. Check CORS or if order-service is running.</div>`;
-        }
-    });
+/* ------------------------------------------------------------- vận hành */
+async function loadOps() {
+  const [ob, mx, dlt] = await Promise.all([
+    api(`${API.ord}/api/v1/admin/outbox`), api(`${API.mx}/api/v1/admin/outbox`), api(`${API.mkt}/api/v1/admin/dlt?limit=50`)]);
+  $('obInfo').textContent = new Date().toLocaleTimeString('vi-VN');
+  const MEANING = {
+    'order-service': 'Lệnh ACCEPTED chờ gửi sang stock.orders. Kẹt ở đây = lệnh treo ACCEPTED, nhưng còn huỷ được.',
+    'matching-engine': 'Kết quả khớp chờ gửi về stock.executions. Kẹt ở đây = đã khớp nhưng order-service chưa biết.',
+  };
+  const row = (name, r) => {
+    if (!r.ok) return `<tr><td><b>${name}</b></td><td colspan="5" class="down">${r.status === 404 ? 'Service chưa có /api/v1/admin/outbox (bản cũ)' : 'HTTP ' + (r.status || 'lỗi mạng')}</td></tr>`;
+    const b = r.body, age = b.oldestPendingAgeMs / 1000, slow = Math.max(5, 10 * b.relayIntervalMs / 1000);
+    const verdict = b.mode === 'cdc' ? '<span class="muted">CDC — published_at không được cập nhật, số chờ không có ý nghĩa</span>'
+      : !b.pending ? '<span class="ok-txt">Trống</span>'
+      : age > 3 * slow ? `<span class="bad-txt">Kẹt — relay chết hoặc Kafka không nhận</span>`
+      : age > slow ? `<span class="warn-txt">Chậm</span>` : '<span class="ok-txt">Đang chạy</span>';
+    return `<tr><td><b>${name}</b></td><td>${b.mode === 'cdc' ? 'CDC (Debezium)' : 'polling ' + b.relayIntervalMs + 'ms'}</td>
+      <td class="n">${fmt(b.pending)}</td><td class="n">${b.pending ? fmtAge(age) : '—'}</td><td>${verdict}</td>
+      <td class="muted" style="white-space:normal">${MEANING[name] || ''}</td></tr>`;
+  };
+  $('obBody').innerHTML = row('order-service', ob) + row('matching-engine', mx);
 
-    // Check Execution
-    async function fetchExecution() {
-        const id = document.getElementById("execOrderId").value;
-        if (!id) return;
-        
-        const resDiv = document.getElementById("execution-result");
-        resDiv.innerHTML = `<em>Searching...</em>`;
-        
-        try {
-            const res = await fetch(`${API_MATCH}/executions/${id}`);
-            const data = await res.json();
-            
-            if (data.length === 0) {
-                resDiv.innerHTML = `<div class="alert alert-warning py-1 mt-2">No executions found for [${id}] (Yet). 
-                If your order was REJECTED, it will not appear here. If ACCEPTED by matching, check again shortly.</div>`;
-                return;
-            }
-            
-            let html = `<ul class="list-group mt-2">`;
-            data.forEach(ex => {
-                html += `<li class="list-group-item list-group-item-success">
-                    <small>ExecID: ${ex.id}</small><br>
-                    <strong>Filled Price:</strong> ${ex.fillPrice} | <strong>Qty:</strong> ${ex.quantity}<br>
-                    <small class="text-muted">Time: ${new Date(ex.execTime).toLocaleString()}</small>
-                </li>`;
-            });
-            html += `</ul>`;
-            resDiv.innerHTML = html;
-            
-        } catch (error) {
-            console.error(error);
-            resDiv.innerHTML = `<div class="alert alert-danger py-1 mt-2">Failed to fetch execution data.</div>`;
-        }
-    }
-    
-    // Pump Fake Ticks as described in DEPLOY-LOCAL.md to get a LOW risk stock
-    async function pumpFakeTicks() {
-        try {
-            const promises = [];
-            for(let i = 0; i < 6; i++) {
-                const p = fetch(`${API_GATEWAY}/ticks`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        symbol: "DEMO1",
-                        price: 28500.00,
-                        volume: 1000,
-                        eventTime: Date.now()
-                    })
-                });
-                promises.push(p);
-            }
-            await Promise.all(promises);
-            
-            const ps = document.getElementById("pump-status");
-            ps.style.display = 'inline';
-            setTimeout(() => { ps.style.display = 'none'; }, 3000);
-            
-            setTimeout(fetchMarketData, 1000);
-            
-        } catch (error) {
-            console.error("Pump failed: ", error);
-            alert("Pump ticks failed. Ensure market-gateway is running on 8081 and has CrossOrigin.");
-        }
-    }
+  const tb = $('dltBody');
+  if (!dlt.ok) {
+    tb.innerHTML = `<tr class="empty"><td colspan="5">${dlt.status === 404 ? 'pricing-risk-service chưa có /api/v1/admin/dlt (bản cũ).' : 'Không đọc được DLT: ' + esc((dlt.body && dlt.body.error) || 'HTTP ' + (dlt.status || 'lỗi mạng'))}</td></tr>`;
+    $('dltInfo').textContent = ''; renderDltBadge(null);
+  } else {
+    const d = dlt.body;
+    renderDltBadge(d.total);
+    $('dltInfo').textContent = !d.exists ? 'topic chưa tồn tại' : `${fmt(d.total)} message · hiện ${d.messages.length} gần nhất`;
+    tb.innerHTML = !d.exists || !d.total ? `<tr class="empty"><td colspan="5">${d.exists ? 'DLT trống — chưa có tick nào xử lý lỗi.' : 'Topic chưa được tạo.'}</td></tr>`
+      : d.messages.map(m => `<tr>
+          <td class="num muted">${m.timestamp ? new Date(m.timestamp).toLocaleString('vi-VN') : '—'}</td>
+          <td class="num"><b>${esc(m.key || '—')}</b></td>
+          <td class="num muted">${m.originalTopic ? `${esc(m.originalTopic)}[${esc(m.originalPartition)}]@${esc(m.originalOffset)}` : '—'}</td>
+          <td class="wrap"><span class="down">${esc((m.exceptionClass || '').split('.').pop())}</span><br>${esc(m.exceptionMessage || '')}</td>
+          <td class="wrap muted" title="${esc(m.value)}">${esc(m.value || '')}</td></tr>`).join('');
+  }
+  const obB = ob.ok ? ob.body : null, mxB = mx.ok ? mx.body : null;
+  $('opsKpis').innerHTML = kpi('Outbox order-service', obB ? fmt(obB.pending) : null, obB && obB.pending ? 'cũ nhất ' + fmtAge(obB.oldestPendingAgeMs / 1000) : 'event chờ', obB && obB.pending && obB.oldestPendingAgeMs > 15000 ? 'down' : '')
+    + kpi('Outbox matching', mxB ? fmt(mxB.pending) : null, mxB && mxB.pending ? 'cũ nhất ' + fmtAge(mxB.oldestPendingAgeMs / 1000) : 'event chờ', mxB && mxB.pending && mxB.oldestPendingAgeMs > 15000 ? 'down' : '')
+    + kpi('Tick trong DLT', dlt.ok ? fmt(dlt.body.total) : null, 'stock.ticks.DLT', dlt.ok && dlt.body.total ? 'down' : '');
+}
+function renderDltBadge(n) { $('dltBadge').innerHTML = n ? `<span class="cnt" title="${fmt(n)} tick trong stock.ticks.DLT">${n > 999 ? '999+' : n}</span>` : ''; }
+async function pollDltCount() {
+  const r = await api(`${API.mkt}/api/v1/admin/dlt?limit=0`);
+  renderDltBadge(r.ok ? r.body.total : null);
+}
 
+/* --------------------------------------------------------- stress test */
+const BASE = { target: 'orders', ramp: 0, symbols: 'DEMO1', price: 28500, jitter: 1, oddLot: 0, dup: 0, keepAlive: true };
+const PRESETS = {
+  smoke:  { duration: 15, concurrency: 5,   rps: 10 },
+  steady: { duration: 60, concurrency: 50,  rps: 150 },
+  ramp:   { duration: 60, ramp: 30, concurrency: 100, rps: 300 },
+  limit:  { duration: 30, concurrency: 100, rps: 400 },
+  spike:  { duration: 20, concurrency: 300, rps: 0 },
+  idem:   { duration: 30, concurrency: 50,  rps: 150, jitter: 0, dup: 50 },
+  mixed:  { duration: 30, concurrency: 50,  rps: 150, symbols: 'DEMO1,HPG', jitter: 8, oddLot: 20, dup: 10 },
+  // Mã riêng LOAD*: bắn tick dao động vào DEMO1 sẽ đẩy nó lên rủi ro HIGH và làm hỏng tab Giao dịch
+  ticks:  { target: 'ticks', duration: 30, concurrency: 100, rps: 2000, symbols: 'LOAD1,LOAD2,LOAD3', jitter: 2 },
+};
+function preset(name) {
+  const f = $('stressForm'), p = { ...BASE, ...PRESETS[name] };
+  for (const [k, v] of Object.entries(p)) { const el = f.elements[k]; if (!el) continue; if (el.type === 'checkbox') el.checked = v; else el.value = v; }
+  syncTarget();
+}
+function syncTarget() {
+  const ticks = $('stressForm').elements.target.value === 'ticks';
+  document.querySelectorAll('#stressForm .orders-only').forEach(el => el.classList.toggle('hidden', ticks));
+}
+$('stressForm').elements.target.onchange = syncTarget;
+
+let stressAvailable = true, lastRun = null, viewRunId = null, latestRunning = false;
+const RC_DEFAULT = $('rcBody').innerHTML;
+
+$('stressForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = $('stressForm'), qs = new URLSearchParams();
+  for (const el of f.elements) if (el.name) qs.set(el.name, el.type === 'checkbox' ? String(el.checked) : el.value);
+  $('stressStart').disabled = true;
+  const r = await api('/stress/start', { method: 'POST', body: qs.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  if (!r.ok) { stressError(r); $('stressStart').disabled = false; return; }
+  banner('');
+  viewRunId = null;
+  renderStress(r.body.run);
+  pollStress();
+};
+$('stressStop').onclick = async () => {
+  const r = await api('/stress/stop' + runQs(), { method: 'POST' });
+  if (r.ok) renderStress(r.body.run);
+};
+$('rcBtn').onclick = async () => {
+  const r = await api('/stress/reconcile?sample=' + encodeURIComponent($('rcSample').value) + (viewRunId ? '&runId=' + encodeURIComponent(viewRunId) : ''), { method: 'POST' });
+  if (r.ok) { banner(''); renderStress(r.body.run); pollStress(); }
+  else stressError(r);
+};
+const runQs = () => viewRunId ? '?runId=' + encodeURIComponent(viewRunId) : '';
+function viewRun(id) { viewRunId = id; $('rcBody').innerHTML = RC_DEFAULT; pollStress(); }
+
+function stressError(r) {
+  if (r.status === 404 && !(r.body && r.body.error)) banner('missing');
+  else if (r.status === 403) banner('disabled');
+  else banner('err', (r.body && r.body.error) || 'HTTP ' + r.status);
+}
+function banner(kind, msg) {
+  const el = $('stressBanner');
+  if (kind === 'missing') {
+    stressAvailable = false;
+    el.innerHTML = `<div class="banner warn">Server hiện tại không có engine stress test (có thể đang chạy <code>node ui/serve.js</code>). Hãy chạy <code>java ui/TradingUi.java</code> từ thư mục <code>trading-system</code>.</div>`;
+  } else if (kind === 'disabled') {
+    stressAvailable = false;
+    el.innerHTML = `<div class="banner warn">Stress test đang bị tắt trên server (<code>STRESS_ENABLED=false</code>).</div>`;
+  } else if (kind === 'err') el.innerHTML = `<div class="banner err">${esc(msg)}</div>`;
+  else el.innerHTML = '';
+}
+
+let stressTimer = null;
+async function pollStress() {
+  clearTimeout(stressTimer);
+  const [r, h] = await Promise.all([api('/stress/status' + runQs()), api('/stress/history')]);
+  if (r.status === 404 && !(r.body && r.body.error)) { banner('missing'); return; }
+  if (r.status === 403) { banner('disabled'); return; }
+  if (r.status === 404) { viewRunId = null; return pollStress(); } // lần chạy cũ đã bị đẩy khỏi bộ nhớ
+  if (h.ok) renderHistory(h.body.runs);
+  if (r.ok) { if (stressAvailable) banner(''); renderStress(r.body.run); }
+  const run = r.ok && r.body.run;
+  const busy = latestRunning || (run && (run.running || (run.reconcile && !run.reconcile.finished)));
+  if (busy || activeTab === 'stress') stressTimer = setTimeout(pollStress, busy ? 1000 : 4000);
+}
+
+function renderHistory(runs) {
+  latestRunning = runs.length > 0 && runs[0].running;
+  const cur = lastRun ? lastRun.runId : null;
+  $('histBody').innerHTML = runs.length ? runs.map(h => `<tr data-run="${esc(h.runId)}" class="${h.runId === cur ? 'cur' : ''}">
+      <td class="num">${esc(h.runId)}${h.running ? ' <span class="up">●</span>' : ''}</td>
+      <td class="num muted">${new Date(h.startedAt).toLocaleTimeString('vi-VN')}</td>
+      <td>${h.target === 'ticks' ? 'tick' : 'lệnh'}</td>
+      <td class="n">${fmt(h.concurrency)}</td><td class="n">${h.rps ? fmt(h.rps) + (h.ramp ? ` (ramp ${h.ramp}s)` : '') : '∞'}</td>
+      <td class="n">${fmt(h.elapsed, 1)}s</td><td class="n">${fmt(h.sent)}</td><td class="n">${fmt(h.throughput, 1)}</td>
+      <td class="n up">${fmt(h.accepted)}</td><td class="n">${fmt(h.rejected)}</td><td class="n">${fmt(h.rateLimited)}</td>
+      <td class="n ${h.errors ? 'down' : ''}">${fmt(h.errors)}</td>
+      <td class="n">${fmt(h.p50, 1)}</td><td class="n">${fmt(h.p95, 1)}</td><td class="n">${fmt(h.p99, 1)}</td>
+      <td>${h.running ? '<span class="badge b-x">…</span>' : h.slo.pass ? '<span class="badge b-FILLED">ĐẠT</span>' : '<span class="badge b-REJECTED">TRƯỢT</span>'}</td></tr>`).join('')
+    : `<tr class="empty"><td colspan="16">Chưa có lần chạy nào.</td></tr>`;
+  $('histBody').querySelectorAll('tr[data-run]').forEach(tr => tr.onclick = () => viewRun(tr.dataset.run === runs[0].runId ? null : tr.dataset.run));
+}
+
+function renderStress(run) {
+  lastRun = run;
+  if (!run) { $('stKpis').innerHTML = ''; $('stSlo').innerHTML = ''; drawCharts([], null); return; }
+  const t = run.totals, L = run.latency, c = run.config, ticks = c.target === 'ticks';
+  if (run.running) latestRunning = latestRunning || !viewRunId;
+  $('stressStart').disabled = run.running || latestRunning;
+  $('stressStop').disabled = !run.running;
+  $('rcBtn').disabled = run.running || latestRunning || ticks || !run.acceptedKept || (run.reconcile && !run.reconcile.finished);
+  $('backLatest').style.display = viewRunId ? '' : 'none';
+  $('expJson').disabled = $('expCsv').disabled = false;
+  $('stState').innerHTML = (run.running ? `<span class="up">● Đang chạy</span> ${esc(run.runId)}` : `Đã xong ${esc(run.runId)} <span class="muted">(${esc(run.stopReason || '')})</span>`)
+    + (viewRunId ? ' <span class="badge b-x">đang xem lần cũ</span>' : '');
+  $('stMeta').textContent = `${ticks ? 'tick → market-gateway' : 'lệnh → order-service'} · ${run.elapsed.toFixed(1)}s / ${c.duration}s · ${c.concurrency} luồng · `
+    + `${c.rps ? c.rps + ' rps mục tiêu' : 'không giới hạn rps'}${c.ramp ? ' · ramp ' + c.ramp + 's' : ''} · ${c.symbols}${run.running ? ' · ' + run.liveWorkers + ' luồng sống' : ''}`;
+  $('stProg').style.width = Math.min(100, 100 * run.elapsed / c.duration) + '%';
+
+  const slo = run.slo;
+  $('stSlo').innerHTML = `<span class="verdict ${run.running ? 'live' : slo.pass ? 'pass' : 'fail'}">${run.running ? 'SLO tạm tính' : slo.pass ? 'SLO ĐẠT' : 'SLO TRƯỢT'}</span>`
+    + slo.checks.map(k => `<span class="chk ${k.pass ? 'pass' : 'fail'}">${k.name} ${fmt(k.actual, k.unit === '%' ? 2 : 1)}${k.unit} ${k.pass ? '≤' : '>'} ${fmt(k.limit, k.unit === '%' ? 2 : 0)}${k.unit}</span>`).join('');
+
+  const done = Math.max(run.elapsed, 0.001);
+  const tl = run.timeline;
+  const recent = tl.slice(-3);
+  const curRps = recent.length ? recent.reduce((a, x) => a + x[1], 0) / recent.length : 0;
+  const errs = t.server5xx + t.network + t.other4xx + t.unauthorized;
+  const pct = (v) => t.sent ? (100 * v / t.sent).toFixed(1) + '%' : '—';
+  const kpi = (l, v, s, cls = '') => `<div class="kpi"><div class="l">${l}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
+  $('stKpis').innerHTML = [
+    kpi('Đã gửi', fmt(t.sent), `TB ${fmt(t.sent / done, 1)} req/s`),
+    kpi('Thông lượng', fmt(run.running ? curRps : t.sent / done, 0), run.running ? 'req/s (3s gần nhất)' : 'req/s trung bình'),
+    kpi(ticks ? 'Nhận 202' : 'Chấp nhận 201', fmt(t.accepted), pct(t.accepted), 'up'),
+    ticks ? '' : kpi('Từ chối 422', fmt(t.rejected), pct(t.rejected), t.rejected ? 'down' : ''),
+    ticks ? '' : kpi('Rate limit 429', fmt(t.rateLimited), pct(t.rateLimited), t.rateLimited ? 'down' : ''),
+    kpi('Lỗi 5xx/mạng', fmt(errs), `5xx ${t.server5xx} · mạng ${t.network} · 4xx ${t.other4xx + t.unauthorized}`, errs ? 'down' : ''),
+    kpi('p50', fmt(L.p50, 1) + ' ms', `mean ${fmt(L.mean, 1)} ms`),
+    kpi('p95', fmt(L.p95, 1) + ' ms', `p90 ${fmt(L.p90, 1)} ms`, c.sloP95 && L.p95 > c.sloP95 ? 'down' : ''),
+    kpi('p99', fmt(L.p99, 1) + ' ms', `max ${fmt(L.max, 1)} ms`, c.sloP99 && L.p99 > c.sloP99 ? 'down' : ''),
+    ticks ? '' : kpi('Trùng ID', fmt(t.dupSent), `${fmt(run.dupIds)} ID · tick giữ giá ${fmt(t.ticksSent)}`),
+  ].join('');
+
+  const reasons = Object.entries(run.reasons);
+  const maxR = reasons.length ? reasons[0][1] : 1;
+  $('stReasons').innerHTML = ticks ? '<span class="muted">Không áp dụng cho stress tick.</span>'
+    : reasons.length ? reasons.map(([k, v]) => `<div class="bar"><span class="lb" title="${esc(k)}">${esc(k)}</span><span class="tr"><div style="width:${100 * v / maxR}%"></div></span><span class="ct">${fmt(v)}</span></div>`).join('') : '<span class="muted">Không có lệnh bị từ chối.</span>';
+  const kinds = Object.entries(run.errorKinds).map(([k, v]) => `${k}: ${v}`).join(' · ');
+  $('stErrors').textContent = run.recentErrors.length ? (kinds ? kinds + '\n\n' : '') + run.recentErrors.join('\n') : 'Không có lỗi.';
+  drawCharts(tl, c);
+  if (ticks) $('rcBody').innerHTML = '<p class="muted" style="margin:0">Đối soát chỉ áp dụng cho stress đặt lệnh.</p>';
+  else if (!run.reconcile) $('rcBody').innerHTML = RC_DEFAULT;
+  renderReconcile(run);
+  document.querySelectorAll('#histBody tr[data-run]').forEach(tr => tr.classList.toggle('cur', tr.dataset.run === run.runId));
+}
+
+function renderReconcile(run) {
+  const rc = run.reconcile;
+  if (!rc) return;
+  const st = Object.entries(rc.status).map(([k, v]) => `<span style="margin-right:12px">${badge(k)} <b class="num">${fmt(v)}</b></span>`).join('');
+  const ex = ['0', '1', '>1', 'loi'].filter(k => rc.execs[k]).map(k => `<span style="margin-right:12px" class="num">${k} exec: <b class="${k === '1' ? 'up' : k === '>1' ? 'down' : ''}">${fmt(rc.execs[k])}</b></span>`).join('');
+  const pending = rc.status.ACCEPTED || 0;
+  let verdict;
+  if (!rc.finished) verdict = `<div class="banner warn">Đang đối soát ${rc.done}/${rc.total}… (giới hạn ~40 req/s để không ăn hết rate limit)</div>`;
+  else if (rc.violationCount) verdict = `<div class="banner err">${rc.violationCount} vi phạm: lệnh FILLED không có đúng 1 execution, hoặc 1 ID có nhiều execution.</div>`;
+  else if (pending) verdict = `<div class="banner warn">${pending} lệnh vẫn ACCEPTED — saga chưa xong (consumer lag?). Đợi vài giây rồi đối soát lại.</div>`;
+  else if (rc.status.RATE_LIMITED) verdict = `<div class="banner warn">${rc.status.RATE_LIMITED} lần tra cứu vẫn bị 429 sau khi thử lại — đối soát lại khi không còn tải.</div>`;
+  else verdict = `<div class="banner ok">OK — ${rc.total} lệnh mẫu đều đã về trạng thái cuối, không có execution trùng.</div>`;
+  const saga = rc.saga && rc.saga.count ? `<div style="margin-top:8px"><span class="muted">Độ trễ saga (ACCEPTED → có kết quả khớp, ${fmt(rc.saga.count)} lệnh):</span>
+      <span class="num">p50 <b>${fmt(rc.saga.p50, 0)} ms</b> · p95 <b>${fmt(rc.saga.p95, 0)} ms</b> · max <b>${fmt(rc.saga.max, 0)} ms</b></span></div>` : '';
+  $('rcBody').innerHTML = `${verdict}
+    <div style="margin-bottom:8px"><span class="muted">Trạng thái cuối:</span> ${st || '—'}</div>
+    <div><span class="muted">Execution / lệnh:</span> ${ex || '—'}</div>${saga}
+    ${rc.violations.length ? `<pre class="log" style="margin-top:10px">${rc.violations.map(esc).join('\n')}</pre>` : ''}`;
+}
+
+function exportRun(kind) {
+  if (!lastRun) return;
+  let blob, name;
+  if (kind === 'json') {
+    blob = new Blob([JSON.stringify(lastRun, null, 2)], { type: 'application/json' });
+    name = `stress-${lastRun.runId}.json`;
+  } else {
+    const head = 'second,sent,ok_2xx,rejected_422,rate_limited_429,errors,p50_ms,p95_ms,p99_ms';
+    blob = new Blob([[head, ...lastRun.timeline.map(r => r.join(','))].join('\n') + '\n'], { type: 'text/csv' });
+    name = `stress-${lastRun.runId}.csv`;
+  }
+  download(blob, name);
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------------------------------------------------------------- charts */
+function drawLines(canvas, legendEl, xs, series, unit, opts = {}) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w) return; // tab đang ẩn
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const P = { l: opts.fitY ? 62 : 46, r: 12, t: 12, b: 22 }, W = w - P.l - P.r, H = h - P.t - P.b;
+  const all = series.flatMap(s => s.data).filter(v => Number.isFinite(v));
+  let lo = 0, hi = Math.max(1, ...all) * 1.1;
+  if (opts.fitY && all.length) {
+    const mn = Math.min(...all), mx = Math.max(...all), pad = (mx - mn) * 0.15 || Math.abs(mx) * 0.002 || 1;
+    lo = mn - pad; hi = mx + pad;
+  }
+  const yOf = (v) => P.t + H - ((v - lo) / (hi - lo)) * H;
+  const step = niceStep((hi - lo) / 4);
+  g.font = '11px ' + css('--mono'); g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (let y = Math.ceil(lo / step) * step; y <= hi; y += step) {
+    const py = yOf(y);
+    g.beginPath(); g.moveTo(P.l, py + .5); g.lineTo(P.l + W, py + .5); g.stroke();
+    g.textAlign = 'right';
+    g.fillText(opts.fitY ? fmt(y, step < 1 ? 2 : 0) : y >= 1000 ? (y / 1000) + 'k' : +y.toFixed(1), P.l - 6, py + 4);
+  }
+  const n = xs.length, maxX = Math.max(xs[n - 1] || 1, 1);
+  g.textAlign = 'center';
+  const xStep = niceStep(maxX / (opts.xFmt ? 4 : 6));
+  for (let x = 0; x <= maxX; x += xStep) g.fillText(opts.xFmt ? opts.xFmt(x) : x + 's', Math.min(P.l + (x / maxX) * W, w - 30), h - 6);
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = s.dash ? 1.5 : 2; g.lineJoin = 'round'; g.setLineDash(s.dash ? [5, 4] : []); g.beginPath();
+    s.data.forEach((v, i) => { const px = P.l + (xs[i] / maxX) * W, py = yOf(v); i ? g.lineTo(px, py) : g.moveTo(px, py); });
+    g.stroke(); g.setLineDash([]);
+  }
+  if (!n) { g.textAlign = 'center'; g.fillText('Chưa có dữ liệu', P.l + W / 2, P.t + H / 2); }
+  legendEl.innerHTML = series.map(s => `<span><i style="background:${s.color}"></i>${s.label}${s.data.length ? ` <b class="num">${fmt(s.data[s.data.length - 1], unit === 'ms' || unit === 'px' ? 1 : 0)}</b>` : ''}</span>`).join('');
+}
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+function drawCharts(tl, cfg) {
+  const xs = tl.map(r => r[0]), col = (i) => tl.map(r => r[i]);
+  const ticks = cfg && cfg.target === 'ticks';
+  const series = [];
+  if (cfg && cfg.rps) {
+    // Giây thứ x (đếm từ 1) là khoảng [x-1, x): mục tiêu trung bình trong khoảng đó
+    const target = (x) => !cfg.ramp ? cfg.rps : cfg.rps * Math.min(1, (x - 0.5) / cfg.ramp);
+    series.push({ label: 'Mục tiêu', color: css('--muted'), data: xs.map(target), dash: true });
+  }
+  series.push({ label: 'Gửi', color: css('--info'), data: col(1) }, { label: ticks ? '202' : '201', color: css('--buy'), data: col(2) });
+  if (!ticks) series.push({ label: '422', color: css('--warn'), data: col(3) }, { label: '429', color: css('--violet'), data: col(4) });
+  series.push({ label: 'Lỗi', color: css('--sell'), data: col(5) });
+  drawLines($('chartTp'), $('legTp'), xs, series, 'req');
+  drawLines($('chartLat'), $('legLat'), xs, [
+    { label: 'p50', color: css('--buy'), data: col(6) },
+    { label: 'p95', color: css('--warn'), data: col(7) },
+    { label: 'p99', color: css('--sell'), data: col(8) },
+  ], 'ms');
+}
+window.addEventListener('resize', () => { drawCharts(lastRun ? lastRun.timeline : [], lastRun && lastRun.config); loadPriceHistory(); });
+
+/* --------------------------------------------------------------- boot */
+if (location.hash === '#stress' || location.hash === '#ops') document.querySelector(`nav button[data-tab=${location.hash.slice(1)}]`).click();
+newId();
+$('posAccount').value = $('tAccount').value;
+health(); loadLinks(); loadMarket(); loadOrders(); loadKpis(); drawCharts([], null); syncTarget();
+renderLive(); connectStream(); loadAccounts(); setTimeout(() => loadPositions(true), 1500); pollDltCount();
+setInterval(() => { if (activeTab === 'ops' && !document.hidden) loadOps(); }, 5000);
+setInterval(() => { if (activeTab !== 'ops' && !document.hidden) pollDltCount(); }, 30000);
+setInterval(() => { if (activeTab === 'trade' && !document.hidden && !stressBusy) loadPositions(true); }, 10000);
+setInterval(health, 10000);
+setInterval(() => { if (activeTab === 'trade' && !document.hidden) loadMarket(); }, 3000);
+setInterval(() => { if (activeTab === 'trade' && !document.hidden) loadPriceHistory(); }, 5000);
+
+// Stress test bắn lệnh (target=orders) cùng hạn mức RateLimiter 200 req/s/pod với các GET của sổ lệnh/KPI:
+// tự làm mới lúc đó vừa ăn bớt hạn mức của tải thật (làm méo số 429), vừa chỉ toàn nhận 429.
+// Đọc /stress/status ở server UI (cục bộ, không qua order-service) để biết — kể cả khi run do tab khác khởi động.
+async function ordersLoadTestRunning() {
+  const r = await api('/stress/status');
+  const run = r.ok && r.body && r.body.run;
+  return !!(run && run.running && (!run.config || run.config.target !== 'ticks'));
+}
+setInterval(async () => {
+  if (activeTab !== 'trade' || document.hidden || !$('autoOrders').checked) return;
+  stressBusy = await ordersLoadTestRunning();
+  if (stressBusy) {
+    $('pauseNote').textContent = '⏸ tạm dừng khi stress test đang chạy';
+    return;
+  }
+  $('pauseNote').textContent = '';
+  // Có SSE thì sự kiện đã kích hoạt tải lại; chỉ poll dự phòng mỗi 30s (sự kiện pub/sub có thể mất)
+  if (sseUp && Date.now() - lastOrdersLoad < 30000) return;
+  loadOrders(); loadKpis();
+}, 4000);
+api('/stress/status').then(r => {
+  if (r.status === 404) { banner('missing'); return; }
+  if (r.status === 403) { banner('disabled'); return; }
+  if (r.ok && r.body.run) {
+    // Tải lại trang: hiện lại cấu hình của lần chạy đang xem để số liệu khớp với form
+    const c = r.body.run.config, f = $('stressForm');
+    for (const k of ['target', 'duration', 'ramp', 'concurrency', 'rps', 'symbols', 'price', 'jitter', 'qty', 'oddLot', 'dup', 'accounts', 'side', 'sloP95', 'sloP99', 'sloErr'])
+      if (f.elements[k] && c[k] != null) f.elements[k].value = c[k];
+    f.elements.keepAlive.checked = c.keepAlive;
+    syncTarget();
+    renderStress(r.body.run);
+    pollStress();
+  }
+});
 </script>
 </body>
 </html>

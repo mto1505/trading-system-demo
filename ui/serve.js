@@ -14,11 +14,23 @@ const server = http.createServer((req, res) => {
   if (m && PORTS.includes(m[1])) {
     const pr = http.request(
       { host: '127.0.0.1', port: +m[1], path: m[2], method: req.method,
-        headers: { ...req.headers, host: `127.0.0.1:${m[1]}` } },
+        // Trinh duyet khong gui X-API-KEY nua: gan o day giong TradingUi.java
+        headers: { 'x-api-key': process.env.ORDER_API_KEY || 'demo-key', ...req.headers, host: `127.0.0.1:${m[1]}` } },
       (pres) => { res.writeHead(pres.statusCode, pres.headers); pres.pipe(res); }
     );
     pr.on('error', (e) => { res.writeHead(502); res.end('proxy error: ' + e.message); });
     req.pipe(pr);
+    return;
+  }
+
+  if (req.url === '/ui-config') {   // giong TradingUi.uiConfig(): env = "-" -> an link
+    const links = {};
+    for (const [k, env, def] of [['zipkin', 'ZIPKIN_UI_URL', 'http://localhost:9411'], ['grafana', 'GRAFANA_UI_URL', 'http://localhost:3000'], ['prometheus', 'PROMETHEUS_UI_URL', 'http://localhost:9090']]) {
+      const v = process.env[env] || def;
+      if (v !== '-') links[k] = v;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ links }));
     return;
   }
 

@@ -121,6 +121,10 @@ spec:
               valueFrom: { secretKeyRef: { name: trading-secrets, key: DB_USER } }
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: trading-secrets, key: DB_PASSWORD } }
+            - name: ORDER_API_KEY
+              valueFrom: { secretKeyRef: { name: trading-secrets, key: ORDER_API_KEY } }
+            - name: DLT_REPLAY_API_KEY
+              valueFrom: { secretKeyRef: { name: trading-secrets, key: DLT_REPLAY_API_KEY, optional: true } }
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_NAMESPACE

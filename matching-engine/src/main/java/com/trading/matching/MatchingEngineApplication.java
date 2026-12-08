@@ -13,7 +13,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * mỗi clientOrderId chỉ được xử lý đúng 1 lần dù message tới bao nhiêu lần.
  *
  * Cặp đôi Outbox + Idempotent Consumer chính là cách thế giới microservices
- * đạt "distributed transaction" mà không cần XA/2PC.
+ * đạt "distributed transaction" mà không cần XA/2PC.=
  */
 // scanBasePackages: OutboxRelay nam o package com.trading.outbox (module outbox-support),
 // NGOAI com.trading.matching nen component scan mac dinh khong thay -> relay khong chay,

@@ -7,6 +7,10 @@ server:
 spring:
   application:
     name: pricing-risk-service
+  task:
+    scheduling:
+      pool:
+        size: 2
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
   datasource:
@@ -31,6 +35,10 @@ schema:
   registry:
     url: ${SCHEMA_REGISTRY_URL:http://localhost:8085}
 
+security:
+  api-key: ${ORDER_API_KEY:demo-key}
+  dlt-replay-api-key: ${DLT_REPLAY_API_KEY:}
+
 # === DISTRIBUTED TRACING ===
 # Sample 10%: trace 100% luong tick se ton CPU/băng thông đáng kể trên hot path.
 # 10% đủ để thấy hình dạng latency; khi điều tra sự cố có thể tạm nâng lên 1.0.
@@ -47,6 +55,8 @@ management:
         include: health,info,prometheus,metrics
   endpoint:
     health:
+      # Chỉ tên + UP/DOWN của từng thành phần (db, kafka, ...) cho UI hiện tooltip — KHÔNG lộ details
+      show-components: always
       probes:
         enabled: true
   metrics:

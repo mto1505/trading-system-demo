@@ -14,7 +14,22 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # false: moi topic do kafka-init tao voi dung so partition; topic go sai ten se bao loi ngay
+      # thay vi am tham de ra topic 1 partition
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+  # Tao san topic voi so partition tuong minh TRUOC khi app chay (xem scripts/kafka-init-topics.sh).
+  # Khong co buoc nay: consumer subscribe truoc -> auto-create 1 partition -> lenh ket ~5 phut.
+  kafka-init:
+    image: apache/kafka:3.7.0
+    command: ["sh", "/scripts/kafka-init-topics.sh"]
+    volumes: ["./scripts/kafka-init-topics.sh:/scripts/kafka-init-topics.sh:ro"]
+    environment:
+      KAFKA_BOOTSTRAP: "kafka:19092"
+      KAFKA_PARTITIONS: "12"
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+    depends_on: [kafka]
+    restart: "no"
 
   postgres:
     image: postgres:16-alpine
@@ -49,7 +64,10 @@ services:
       KAFKA_BOOTSTRAP: "kafka:19092"
       ZIPKIN_ENDPOINT: "http://zipkin:9411/api/v2/spans"
       SCHEMA_REGISTRY_URL: "http://schema-registry:8081"
-    depends_on: [kafka, zipkin, schema-registry]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      zipkin: { condition: service_started }
+      schema-registry: { condition: service_started }
 
   pricing-risk-service:
     build: { context: ., args: { MODULE: pricing-risk-service } }
@@ -59,7 +77,12 @@ services:
       DB_HOST: postgres
       ZIPKIN_ENDPOINT: "http://zipkin:9411/api/v2/spans"
       SCHEMA_REGISTRY_URL: "http://schema-registry:8081"
-    depends_on: [kafka, postgres, zipkin, schema-registry]
+      DLT_REPLAY_API_KEY: "${DLT_REPLAY_API_KEY:-}"
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_started }
+      zipkin: { condition: service_started }
+      schema-registry: { condition: service_started }
 
   order-service:
     build: { context: ., args: { MODULE: order-service } }
@@ -70,7 +93,11 @@ services:
       REDIS_HOST: redis
       OUTBOX_RELAY_ENABLED: "true"
       ZIPKIN_ENDPOINT: "http://zipkin:9411/api/v2/spans"
-    depends_on: [kafka, postgres, redis, zipkin]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_started }
+      redis: { condition: service_started }
+      zipkin: { condition: service_started }
 
   matching-engine:
     build: { context: ., args: { MODULE: matching-engine } }
@@ -80,12 +107,37 @@ services:
       OUTBOX_RELAY_ENABLED: "true"
       DB_HOST: postgres
       ZIPKIN_ENDPOINT: "http://zipkin:9411/api/v2/spans"
-    depends_on: [kafka, postgres, zipkin]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_started }
+      zipkin: { condition: service_started }
+
+  # Web UI: xem giao dich, dat lenh, stress test (ui/TradingUi.java - Java 21 single-file, khong can build).
+  # Chi publish ra 127.0.0.1: endpoint /stress/* ban tai thang vao he thong, khong de lo ra LAN.
+  trading-ui:
+    image: eclipse-temurin:21-jdk-alpine     # can JDK (khong phai JRE): java chay thang file .java can trinh bien dich
+    working_dir: /app
+    # Gioi han heap: spike ~50k req/s tao rat nhieu rac, JVM mac dinh se lay 1/4 RAM may
+    command: ["java", "-Xmx512m", "-XX:+UseZGC", "-XX:+ZGenerational", "ui/TradingUi.java"]
+    mem_limit: 1g
+    volumes: ["./ui:/app/ui:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      UI_BIND: "0.0.0.0"                     # trong container phai nghe moi interface thi port mapping moi toi duoc
+      GATEWAY_URL: "http://market-gateway:8081"
+      PRICING_URL: "http://pricing-risk-service:8082"
+      ORDER_URL: "http://order-service:8083"
+      MATCHING_URL: "http://matching-engine:8084"
+      ORDER_API_KEY: "demo-key"
+      STRESS_ENABLED: "true"
+    depends_on: [market-gateway, pricing-risk-service, order-service, matching-engine]
 
   prometheus:
     image: prom/prometheus:v2.52.0
     ports: ["9090:9090"]
-    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml"]
+    volumes:
+      - "./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml"
+      - "./monitoring/dlt-alert.yml:/etc/prometheus/dlt-alert.yml:ro"
 
   grafana:
     image: grafana/grafana:11.0.0

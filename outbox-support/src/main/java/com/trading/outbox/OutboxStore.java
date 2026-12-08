@@ -9,4 +9,7 @@ import java.util.List;
  */
 public interface OutboxStore {
     List<? extends OutboxRecord> lockUnpublishedBatch(int limit);
+
+    /** Số event chờ + tuổi event cũ nhất, cho endpoint vận hành (OutboxAdminController). */
+    OutboxStats pendingStats();
 }

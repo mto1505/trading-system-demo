@@ -7,3 +7,11 @@ kind: Component
 resources:
   - scaledobject-pricing-risk.yaml
   - scaledobject-matching-engine.yaml
+
+# Mở cửa cho KEDA operator (namespace keda) vào Kafka trong cluster.
+# Ở prod, component external-kafka (khai SAU keda) gỡ hẳn policy này nên patch vô hại.
+patches:
+  - path: patch-kafka-netpol-allow-keda.yaml
+    target:
+      kind: NetworkPolicy
+      name: kafka

@@ -25,7 +25,7 @@ kafka:
     KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
     KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
     KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # topic do service kafka-init tạo trước
 ```
 
 **KRaft (Kafka Raft) thay Zookeeper** từ Kafka 3.3+ (production-ready), bắt buộc từ 4.0. Metadata cluster (danh sách topic, partition, ISR, cấu hình) được lưu trong chính một topic nội bộ `__cluster_metadata`, quản lý bằng thuật toán Raft, thay vì nằm ở một hệ thống riêng.
@@ -77,7 +77,7 @@ Topic được tạo ở hai nơi:
 # Auto-create đẻ topic 1 partition, mọi con số trên sập về 1 mà không ai hay.
 ```
 
-🔑 **Vì sao `auto.create.topics.enable` nguy hiểm trong production.** Khi một consumer subscribe một topic chưa tồn tại, broker tự tạo nó với `num.partitions` mặc định = **1**. Hệ thống vẫn chạy, không có lỗi nào, nhưng trần scale sập từ 4 pod xuống 1 pod. Không alert nào bắt được — chỉ phát hiện khi lag tăng mà thêm pod không giúp gì. Local bật `true` cho tiện; cluster **phải** tạo tường minh.
+🔑 **Vì sao `auto.create.topics.enable` nguy hiểm trong production.** Khi một consumer subscribe một topic chưa tồn tại, broker tự tạo nó với `num.partitions` mặc định = **1**. Hệ thống vẫn chạy, không có lỗi nào, nhưng trần scale sập từ 4 pod xuống 1 pod. Không alert nào bắt được — chỉ phát hiện khi lag tăng mà thêm pod không giúp gì. Local trước đây bật `true` cho tiện và đã dính đúng bẫy này theo một kiểu khác: matching-engine subscribe `stock.orders` lúc topic mới có 1 partition, order-service nâng lên 12 sau đó, nên lệnh kẹt ở ACCEPTED ~5 phút sau mỗi lần dựng stack (chờ refresh metadata). Giờ compose cũng tạo tường minh bằng service `kafka-init` (`scripts/kafka-init-topics.sh`) và tắt auto-create.
 
 Và job này idempotent có chủ đích:
 

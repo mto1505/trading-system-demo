@@ -7,6 +7,10 @@ spring:
     timeout-per-shutdown-phase: 30s   # du cho Kafka listener commit offset cuoi
   application:
     name: order-service
+  task:
+    scheduling:
+      pool:
+        size: 3  # the outbox relay and SSE use independent scheduling threads
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
   datasource:
@@ -77,6 +81,8 @@ management:
         include: health,info,prometheus,metrics
   endpoint:
     health:
+      # Chỉ tên + UP/DOWN của từng thành phần (db, kafka, ...) cho UI hiện tooltip — KHÔNG lộ details
+      show-components: always
       probes:
         enabled: true
   metrics:

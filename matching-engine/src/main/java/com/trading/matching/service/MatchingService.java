@@ -30,6 +30,8 @@ public class MatchingService {
     private final Counter matched;
     private final Counter businessRejected;
     private final Counter duplicated;
+    private final Counter cancelled;
+    private final Counter cancelTooLate;
 
     public MatchingService(ProcessedEventRepository processedRepo,
                            ExecutionRepository executionRepo,
@@ -45,6 +47,8 @@ public class MatchingService {
         this.matched = Counter.builder("matching.executed").register(registry);
         this.businessRejected = Counter.builder("matching.rejected").register(registry);
         this.duplicated = Counter.builder("matching.duplicate.skipped").register(registry);
+        this.cancelled = Counter.builder("matching.cancel.accepted").register(registry);
+        this.cancelTooLate = Counter.builder("matching.cancel.too_late").register(registry);
     }
 
     /**
@@ -59,9 +63,13 @@ public class MatchingService {
      */
     @Transactional
     public void process(OrderResult order) {
+        if (OrderResult.CANCEL.equals(order.status())) {
+            processCancel(order);
+            return;
+        }
         if (processedRepo.insertIfAbsent(order.clientOrderId()) == 0) {
             duplicated.increment();
-            log.info("Bo qua message trung clientOrderId={}", order.clientOrderId());
+            log.info("Bo qua message trung (hoac lenh da bi huy truoc) clientOrderId={}", order.clientOrderId());
             return;
         }
 
@@ -92,6 +100,36 @@ public class MatchingService {
         emit(new ExecutionReport(order.orderId(), order.clientOrderId(), order.symbol(),
                 order.side(), "FILLED", null, fillPrice, order.quantity(),
                 System.currentTimeMillis()));
+    }
+
+    /**
+     * Yêu cầu huỷ - matching là nơi DUY NHẤT trả lời chắc chắn được "lệnh đã khớp chưa",
+     * vì chỉ ở đây hai message (lệnh, huỷ) gặp nhau trên một sổ processed_event.
+     *
+     *  - Lệnh chưa từng tới: đặt bia mộ -> CANCELED. Lệnh gốc nếu tới sau (bản ma trong bộ
+     *    đệm producer, hoặc từ pod order-service khác không cùng thứ tự) sẽ bị bỏ qua.
+     *  - Lệnh đã xử lý: CANCEL_REJECTED. Báo cáo FILLED/REJECTED của lệnh đã nằm TRƯỚC
+     *    trong outbox (id nhỏ hơn, cùng key) nên order-service luôn nhận nó trước báo cáo này.
+     *  - Yêu cầu huỷ bị giao lại (bia mộ đã có): bỏ qua.
+     */
+    private void processCancel(OrderResult cancel) {
+        String id = cancel.clientOrderId();
+        if (processedRepo.insertCancelTombstone(id) == 1) {
+            cancelled.increment();
+            log.info("HUY lenh {} truoc khi no toi matching", id);
+            emit(new ExecutionReport(cancel.orderId(), id, cancel.symbol(), cancel.side(),
+                    ExecutionReport.CANCELED, "CANCELED_BY_USER", null, 0L, System.currentTimeMillis()));
+            return;
+        }
+        if ("CANCEL".equals(processedRepo.kindOf(id))) {
+            duplicated.increment();
+            log.info("Bo qua yeu cau huy trung clientOrderId={}", id);
+            return;
+        }
+        cancelTooLate.increment();
+        log.info("Huy lenh {} QUA MUON: lenh da duoc xu ly", id);
+        emit(new ExecutionReport(cancel.orderId(), id, cancel.symbol(), cancel.side(),
+                ExecutionReport.CANCEL_REJECTED, "CANCEL_TOO_LATE", null, 0L, System.currentTimeMillis()));
     }
 
     private void emit(ExecutionReport report) {

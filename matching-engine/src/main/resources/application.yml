@@ -46,6 +46,8 @@ management:
         include: health,info,prometheus,metrics
   endpoint:
     health:
+      # Chỉ tên + UP/DOWN của từng thành phần (db, kafka, ...) cho UI hiện tooltip — KHÔNG lộ details
+      show-components: always
       probes:
         enabled: true
   metrics:

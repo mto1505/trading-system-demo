@@ -6,6 +6,13 @@ sleep 45                      # chờ feed mô phỏng bơm đủ tick để cac
 k6 run loadtest/order-load.js
 ```
 
+## Không có k6? Dùng tab Stress test của UI
+
+`java ui/TradingUi.java` → http://localhost:8080/#stress — cùng kịch bản (ramp,
+vượt rate limit 200/s, ngưỡng p95/p99/lỗi), có biểu đồ realtime, đối soát
+end-to-end sau khi chạy (mỗi lệnh FILLED đúng 1 execution) và lịch sử để so sánh
+các lần chạy. Chi tiết: `DEPLOY-LOCAL.md`, mục *Giao diện UI local*.
+
 ## Đọc kết quả thế nào
 - **422 nhiều** ở đầu bài test là *đúng*: cache enriched chưa đủ dữ liệu → pre-trade
   từ chối vì `NO_FRESH_MARKET_DATA`. Chờ feed chạy trước rồi mới bắn tải.

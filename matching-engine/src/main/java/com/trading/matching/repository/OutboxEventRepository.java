@@ -17,4 +17,9 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<OutboxEventEntity> lockUnpublishedBatch(@Param("n") int n);
+
+    /** [số event chờ, created_at cũ nhất] - chỉ đụng partial index idx_match_outbox_unpublished. */
+    @Query(value = "SELECT count(*), min(created_at) FROM matchsvc.outbox_event WHERE published_at IS NULL",
+           nativeQuery = true)
+    List<Object[]> pendingStats();
 }

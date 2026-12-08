@@ -18,6 +18,7 @@ import org.springframework.kafka.support.serializer.JsonDeserializer;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @Configuration
 public class KafkaConfig {
@@ -30,7 +31,9 @@ public class KafkaConfig {
     public ConsumerFactory<String, EnrichedMarketData> enrichedConsumerFactory() {
         Map<String, Object> props = new HashMap<>();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        props.put(ConsumerConfig.GROUP_ID_CONFIG, "order-service-group");
+        // Each replica needs every symbol for its local price cache and connected SSE clients.
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, "order-service-prices-" + UUID.randomUUID());
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
         props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, EnrichedMarketData.class);
@@ -47,6 +50,7 @@ public class KafkaConfig {
         var factory = new ConcurrentKafkaListenerContainerFactory<String, EnrichedMarketData>();
         factory.setConsumerFactory(enrichedConsumerFactory());
         factory.setConcurrency(3);
+        factory.getContainerProperties().setAckMode(org.springframework.kafka.listener.ContainerProperties.AckMode.MANUAL);
         factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
@@ -63,7 +67,16 @@ public class KafkaConfig {
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
         props.put(ProducerConfig.RETRIES_CONFIG, Integer.MAX_VALUE);
-        var template = new KafkaTemplate<>(new DefaultKafkaProducerFactory<String, String>(props));
+        // Broker không với tới được: send() CHẶN ở bước lấy metadata tới max.block.ms (mặc định
+        // 60s) TRƯỚC khi trả future - `.get(5s)` của OutboxRelay không giới hạn được đoạn này.
+        // Trong lúc đó relay giữ khoá các dòng outbox + 1 connection DB. 2s -> mỗi vòng relay
+        // giữ khoá tối đa ~2s + 5s, dưới lock_timeout 10s của huỷ lệnh (order-service).
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 2000);
+        var factory = new DefaultKafkaProducerFactory<String, String>(props);
+        // reset() khi relay gửi lỗi -> close(0): bỏ ngay record còn trong bộ đệm thay vì
+        // chờ flush (mặc định 30s) - xem OutboxRelay.
+        factory.setPhysicalCloseTimeout(0);
+        var template = new KafkaTemplate<>(factory);
         template.setObservationEnabled(true);
         return template;
     }

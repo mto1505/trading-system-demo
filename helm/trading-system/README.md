@@ -35,7 +35,8 @@ helm/trading-system/
     │   ├── market-gateway.yaml
     │   ├── pricing-risk-service.yaml
     │   ├── order-service.yaml
-    │   └── matching-engine.yaml
+    │   ├── matching-engine.yaml
+    │   └── trading-ui.yaml    # Web UI xem giao dịch / đặt lệnh / stress test (image từ ui/Dockerfile)
     ├── infra/
     │   ├── postgres.yaml
     │   ├── kafka.yaml
@@ -243,6 +244,52 @@ Xem cây values thật sự đang được dùng:
 helm template trading . -f values-staging.yaml -n trading-staging --debug | head -40   # trước khi cài
 helm -n trading-staging get values trading --all                                       # sau khi cài
 ```
+
+#### Dấu chấm `.` và khối `with`
+
+Dấu chấm `.` trỏ tới dữ liệu hiện tại của template. Ở đầu template của chart,
+`.Values.user.name` đi qua các khóa `Values → user → name`. Ví dụ, nếu
+`values.yaml` chứa:
+
+```yaml
+user:
+  name: Minh
+  city: Hà Nội
+```
+
+```gotemplate
+Trước with: {{ .Values.user.name }}
+{{- with .Values.user }}
+Trong with: {{ .name }} sống ở {{ .city }}
+{{- end }}
+Sau with: {{ .Values.user.name }}
+```
+
+Kết quả:
+
+```text
+Trước with: Minh
+Trong with: Minh sống ở Hà Nội
+Sau with: Minh
+```
+
+`with` chỉ chạy khối khi giá trị truyền vào có dữ liệu. Trong khối này, `.`
+trỏ thẳng tới map `user`, nên `.name` lấy được `Minh`. Sau `end`, `.` trở về
+ngữ cảnh trước đó. Nếu đặt `user: {}`, dòng `Trong with` sẽ bị bỏ qua.
+
+Chart dùng cùng cách này trong [PodMonitor](templates/monitoring/podmonitor.yaml)
+và [ServiceMonitor](templates/monitoring/service-monitor.yaml):
+
+```gotemplate
+    {{- with .Values.monitoring.extraLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+```
+
+Với `extraLabels: {}` mặc định, Helm bỏ qua khối. Trong staging và production,
+`.` bên trong khối là map chứa `release: kube-prometheus-stack`. `toYaml .`
+chuyển cả map thành YAML, còn `nindent 4` thêm dòng mới và thụt vào 4 dấu cách
+để nhãn nằm dưới `metadata.labels`.
 
 ### 5.2. `define` / `include` — hàm của Helm
 

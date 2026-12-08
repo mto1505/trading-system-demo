@@ -123,6 +123,76 @@ spec:
         - { protocol: TCP, port: {{ .Values.pricingRiskService.port }} }
         - { protocol: TCP, port: {{ .Values.orderService.port }} }
         - { protocol: TCP, port: {{ .Values.matchingEngine.port }} }
+{{- if .Values.tradingUi.enabled }}
+---
+# trading-ui -> 4 service nghiệp vụ (proxy /p/<port>/... và engine stress).
+#
+# Cần CẢ HAI chiều vì default-deny-all chặn cả egress lẫn ingress: thiếu một
+# trong hai là UI hiện "không kết nối được" trong khi mọi pod đều Ready.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trading-ui-egress
+  labels:
+    {{- include "trading.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: trading-ui
+  policyTypes: [Egress]
+  egress:
+    {{- range $svc, $port := $ports }}
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: {{ $svc }} }
+      ports:
+        - { protocol: TCP, port: {{ $port }} }
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-trading-ui-to-apps
+  labels:
+    {{- include "trading.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [gateway, pricing, order, matching]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: trading-ui }
+      ports:
+        - { protocol: TCP, port: {{ .Values.marketGateway.port }} }
+        - { protocol: TCP, port: {{ .Values.pricingRiskService.port }} }
+        - { protocol: TCP, port: {{ .Values.orderService.port }} }
+        - { protocol: TCP, port: {{ .Values.matchingEngine.port }} }
+{{- if .Values.tradingUi.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-trading-ui
+  labels:
+    {{- include "trading.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: trading-ui
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.ingress.controllerNamespace | default "ingress-nginx" }}
+      ports:
+        - { protocol: TCP, port: {{ .Values.tradingUi.port }} }
+{{- end }}
+{{- end }}
 {{- if .Values.kafka.enabled }}
 ---
 # Egress cho Job tạo topic.

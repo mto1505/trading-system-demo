@@ -21,12 +21,27 @@ public final class OrderStateMachine {
     public static final String FILLED = "FILLED";
     public static final String REJECTED = "REJECTED";
     public static final String REJECTED_BY_MATCHING = "REJ_MATCH";
+    /** Đã gửi yêu cầu huỷ, chờ matching-engine trả lời (xem OrderCancelService). */
+    public static final String CANCEL_PENDING = "CANCEL_PENDING";
+    /** matching-engine xác nhận: lệnh chưa từng được khớp và sẽ không bao giờ khớp. */
+    public static final String CANCELED = "CANCELED";
 
+    /** Mọi trạng thái - dùng cho thống kê để trạng thái chưa có lệnh nào vẫn ra số 0. */
+    public static final java.util.List<String> ALL =
+            java.util.List.of(ACCEPTED, FILLED, REJECTED, REJECTED_BY_MATCHING, CANCEL_PENDING, CANCELED);
+
+    /*
+     * CANCEL_PENDING -> FILLED | REJ_MATCH là "huỷ thua cuộc đua": lệnh đã tới matching trước
+     * yêu cầu huỷ. Đó là kết cục hợp lệ, không phải lỗi - matching nói lệnh đã khớp thì nó ĐÃ khớp.
+     * CANCELED chỉ đạt được khi matching xác nhận, nên nó thật sự là trạng thái cuối.
+     */
     private static final Map<String, Set<String>> ALLOWED = Map.of(
-            ACCEPTED, Set.of(FILLED, REJECTED_BY_MATCHING),
+            ACCEPTED, Set.of(FILLED, REJECTED_BY_MATCHING, CANCEL_PENDING),
+            CANCEL_PENDING, Set.of(CANCELED, FILLED, REJECTED_BY_MATCHING),
             FILLED, Set.of(),
             REJECTED, Set.of(),
-            REJECTED_BY_MATCHING, Set.of()
+            REJECTED_BY_MATCHING, Set.of(),
+            CANCELED, Set.of()
     );
 
     private OrderStateMachine() {}

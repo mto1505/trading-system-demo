@@ -100,6 +100,11 @@ matchingEngine:
     requests: { cpu: 200m, memory: 384Mi }
     limits: { memory: 768Mi }
 
+tradingUi:
+  image:
+    repository: ghcr.io/trading-system/trading-ui
+    tag: main
+
 ingress:
   host: trading-staging.internal
   tls:

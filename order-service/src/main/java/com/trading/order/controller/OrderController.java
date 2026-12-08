@@ -5,7 +5,10 @@ import com.trading.order.entity.OrderEntity;
 import com.trading.order.model.OrderRequest;
 import com.trading.order.model.OrderView;
 import com.trading.order.repository.OrderRepository;
+import com.trading.order.service.OrderCancelService;
+import com.trading.order.service.OrderQueryService;
 import com.trading.order.service.OrderService;
+import com.trading.order.stream.OrderStreamHub;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import jakarta.validation.Valid;
@@ -13,10 +16,20 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @CrossOrigin("*")
@@ -31,10 +44,18 @@ public class OrderController {
     /* Doc thang tu repository: cac endpoint GET chi la truy van thuan, khong co
      * nghiep vu nao de dat trong OrderService. */
     private final OrderRepository orderRepository;
+    private final OrderQueryService queryService;
+    private final OrderCancelService cancelService;
+    private final OrderStreamHub streamHub;
 
-    public OrderController(OrderService orderService, OrderRepository orderRepository) {
+    public OrderController(OrderService orderService, OrderRepository orderRepository,
+                           OrderQueryService queryService, OrderCancelService cancelService,
+                           OrderStreamHub streamHub) {
         this.orderService = orderService;
         this.orderRepository = orderRepository;
+        this.queryService = queryService;
+        this.cancelService = cancelService;
+        this.streamHub = streamHub;
     }
 
     /**
@@ -59,30 +80,114 @@ public class OrderController {
      * tăng. `size` bị chặn cứng ở 200 - không để client tự đặt 1_000_000 rồi
      * kéo sập pod.
      *
-     * Lọc được theo status và accountId; để trống là lấy tất cả.
+     * Lọc theo status, accountId, symbol, side, khoảng thời gian [from, to) (ISO-8601);
+     * để trống là không lọc. Mỗi bộ lọc có index (account|symbol|status, created_at) - V3.
      */
     @GetMapping
     @RateLimiter(name = "orders")
     public Page<OrderView> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String accountId,
+            @RequestParam(required = false) String symbol,
+            @RequestParam(required = false) String side,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must be at or before to");
+        }
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         Pageable p = PageRequest.of(Math.max(page, 0), safeSize,
-                Sort.by(Sort.Direction.DESC, "createdAt"));
+                Sort.by(Sort.Direction.DESC, "createdAt", "id"));
 
-        String st = (status == null || status.isBlank()) ? null : status.trim().toUpperCase();
-        String acc = (accountId == null || accountId.isBlank()) ? null : accountId.trim();
+        return orderRepository.findAll(
+                OrderQueryService.filter(upper(status), trim(accountId), upper(symbol), upper(side), from, to), p)
+                .map(OrderView::from);
+    }
 
-        Page<OrderEntity> found;
-        if (acc != null && st != null)      found = orderRepository.findAllByAccountIdAndStatus(acc, st, p);
-        else if (acc != null)               found = orderRepository.findAllByAccountId(acc, p);
-        else if (st != null)                found = orderRepository.findAllByStatus(st, p);
-        else                                found = orderRepository.findAll(p);
+    /**
+     * Số lệnh theo từng trạng thái + lệnh ACCEPTED cũ nhất + hàng đợi outbox, trong MỘT request.
+     * Trước đây UI gọi `?size=1&status=X` cho từng trạng thái - mỗi lần ăn một suất RateLimiter.
+     */
+    @GetMapping("/stats")
+    @RateLimiter(name = "orders")
+    public OrderQueryService.Stats stats(@RequestParam(required = false) String accountId) {
+        return queryService.stats(trim(accountId));
+    }
 
-        return found.map(OrderView::from);
+    /**
+     * Yêu cầu huỷ lệnh. Kết quả cuối do matching-engine quyết (OrderCancelService):
+     *   202 CANCEL_PENDING - đã gửi yêu cầu; theo dõi tới CANCELED hoặc FILLED/REJ_MATCH (quá muộn).
+     *       `withdrawn=true`: đã rút lệnh gốc khỏi outbox, gần như chắc chắn huỷ thành công.
+     *   200 - lệnh đã ở CANCEL_PENDING/CANCELED (gọi lại: idempotent)
+     *   404 - không có lệnh
+     *   409 + code: NOT_CANCELABLE (trạng thái cuối) | CONFLICT (sửa song song) | RELAY_BUSY
+     */
+    @PostMapping("/{clientOrderId}/cancel")
+    @RateLimiter(name = "orders")
+    public ResponseEntity<?> cancel(@PathVariable String clientOrderId) {
+        return cancelOrder(clientOrderId, false);
+    }
+
+    @DeleteMapping("/{orderId}")
+    @RateLimiter(name = "orders")
+    public ResponseEntity<?> delete(@PathVariable String orderId) {
+        return cancelOrder(orderId, true);
+    }
+
+    private ResponseEntity<?> cancelOrder(String id, boolean serverId) {
+        OrderCancelService.Result r;
+        try {
+            r = serverId ? cancelService.cancelByOrderId(id) : cancelService.cancel(id);
+        } catch (OptimisticLockingFailureException e) {
+            return conflict("CONFLICT", "Lệnh vừa bị cập nhật song song (có thể execution report vừa tới) - tải lại rồi thử lại.", null);
+        } catch (PessimisticLockingFailureException e) {
+            // lock_timeout 10s: relay giữ dòng outbox lâu hơn giới hạn 2s + 5s đã tính
+            return conflict("RELAY_BUSY", "Outbox relay đang giữ lệnh này để gửi sang Kafka - thử huỷ lại sau vài giây.", null);
+        }
+        return switch (r.outcome()) {
+            case REQUESTED -> {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("order", OrderView.from(r.order()));
+                body.put("withdrawn", r.withdrawn());
+                yield ResponseEntity.status(HttpStatus.ACCEPTED).body(body);
+            }
+            case ALREADY -> ResponseEntity.ok(Map.of("order", OrderView.from(r.order()), "withdrawn", false));
+            case NOT_FOUND -> ResponseEntity.notFound().build();
+            case NOT_CANCELABLE -> conflict("NOT_CANCELABLE",
+                    "Lệnh đang ở trạng thái " + r.order().getStatus() + " - không còn huỷ được.", r.order());
+        };
+    }
+
+    /**
+     * Server-Sent Events: lô thay đổi trạng thái lệnh mỗi 500ms (OrderStreamHub).
+     * Không gắn RateLimiter: một kết nối dài, không phải một request mỗi sự kiện.
+     */
+    @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> stream() {
+        SseEmitter e = streamHub.connect();
+        return e == null ? ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build()
+                : ResponseEntity.ok().cacheControl(CacheControl.noCache().noTransform())
+                        .header("X-Accel-Buffering", "no").body(e);
+    }
+
+    private static ResponseEntity<Map<String, Object>> conflict(String code, String message, OrderEntity order) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", code);
+        body.put("error", message);
+        if (order != null) body.put("order", OrderView.from(order));
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    private static String trim(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    private static String upper(String v) {
+        String t = trim(v);
+        return t == null ? null : t.toUpperCase(Locale.ROOT);
     }
 
     /**

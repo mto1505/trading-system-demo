@@ -8,8 +8,12 @@ import com.trading.pricing.service.SnapshotStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.core.log.LogAccessor;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.BatchListenerFailedException;
+import org.springframework.kafka.support.serializer.SerializationUtils;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -18,6 +22,9 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class TickConsumer {
+
+    public static final String REPLAY_HEADER = "trading-dlt-replay";
+    private static final LogAccessor KAFKA_LOG = new LogAccessor(TickConsumer.class);
 
     private final RiskCalculator riskCalculator;
     private final SnapshotStore snapshotStore;
@@ -49,20 +56,47 @@ public class TickConsumer {
      * KHÔNG có blocking I/O nào ở đây.
      */
     @KafkaListener(topics = "stock.ticks", containerFactory = "tickListenerFactory")
-    public void onTicks(List<TickEventAvro> avroTicks) {
+    public void onTicks(List<ConsumerRecord<String, TickEventAvro>> records) {
         long start = System.nanoTime();
         long now = System.currentTimeMillis();
 
-        for (TickEventAvro avro : avroTicks) {
-            // Map wire format (Avro) -> domain model (record) ngay tại biên;
-            // toàn bộ logic phía trong không biết gì về Avro (dễ test, dễ đổi wire format)
-            TickEvent tick = new TickEvent(avro.getSymbol(), avro.getPrice(),
-                    avro.getVolume(), avro.getEventTime());
-            EnrichedMarketData enriched = riskCalculator.onTick(tick);   // O(1)
-            snapshotStore.update(enriched);                              // O(1), in-memory
-            enrichedTemplate.send("stock.enriched", enriched.symbol(), enriched); // async
-            e2eLatencyTimer.record(Math.max(0, now - tick.eventTime()), TimeUnit.MILLISECONDS);
+        for (var record : records) {
+            if (record.value() == null) {
+                var error = SerializationUtils.getExceptionFromHeader(record,
+                        SerializationUtils.VALUE_DESERIALIZER_EXCEPTION_HEADER, KAFKA_LOG);
+                if (error != null) {
+                    throw new BatchListenerFailedException("Cannot deserialize stock tick", error, record);
+                }
+            }
+            try {
+                TickEvent tick = toTick(record.value());
+                EnrichedMarketData enriched;
+                if (record.headers().lastHeader(REPLAY_HEADER) != null) {
+                    var replay = riskCalculator.onReplay(tick);
+                    if (replay.isEmpty()) {
+                        log.info("Skipped stale DLT replay or missing live baseline: {} {}",
+                                tick.symbol(), record.headers().lastHeader(REPLAY_HEADER));
+                        continue;
+                    }
+                    enriched = replay.get();
+                } else {
+                    enriched = riskCalculator.onTick(tick);
+                }
+                snapshotStore.update(enriched);
+                enrichedTemplate.send("stock.enriched", enriched.symbol(), enriched); // async
+                e2eLatencyTimer.record(Math.max(0, now - tick.eventTime()), TimeUnit.MILLISECONDS);
+            } catch (RuntimeException e) {
+                throw new BatchListenerFailedException("Cannot process stock tick", e, record);
+            }
         }
         processingTimer.record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+    }
+
+    public static TickEvent toTick(TickEventAvro avro) {
+        if (avro == null || avro.getSymbol() == null || avro.getSymbol().isBlank()
+                || avro.getPrice() == null || avro.getPrice().signum() <= 0 || avro.getEventTime() <= 0) {
+            throw new IllegalArgumentException("Tick requires a symbol, positive price and event time");
+        }
+        return new TickEvent(avro.getSymbol(), avro.getPrice(), avro.getVolume(), avro.getEventTime());
     }
 }

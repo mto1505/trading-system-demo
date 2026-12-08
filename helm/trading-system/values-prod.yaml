@@ -123,6 +123,11 @@ matchingEngine:
   topologySpread:
     whenUnsatisfiable: DoNotSchedule
 
+# Không chạy UI/stress ở prod: một nút bấm bắn 50k req/s vào order-service thật.
+# Load test prod (nếu có) đi qua quy trình riêng, không qua công cụ dev này.
+tradingUi:
+  enabled: false
+
 ingress:
   host: trading.example.com
   tls:

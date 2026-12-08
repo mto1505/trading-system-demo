@@ -8,6 +8,7 @@ import com.trading.order.entity.OutboxEventEntity;
 import com.trading.order.model.OrderRequest;
 import com.trading.order.repository.OrderRepository;
 import com.trading.order.repository.OutboxEventRepository;
+import com.trading.order.stream.OrderEventBus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,13 +21,16 @@ public class OrderPersistence {
     private final OrderRepository orderRepository;
     private final OutboxEventRepository outboxRepository;
     private final ObjectMapper objectMapper;
+    private final OrderEventBus eventBus;
 
     public OrderPersistence(OrderRepository orderRepository,
                             OutboxEventRepository outboxRepository,
-                            ObjectMapper objectMapper) {
+                            ObjectMapper objectMapper,
+                            OrderEventBus eventBus) {
         this.orderRepository = orderRepository;
         this.outboxRepository = outboxRepository;
         this.objectMapper = objectMapper;
+        this.eventBus = eventBus;
     }
 
     /**
@@ -50,6 +54,7 @@ public class OrderPersistence {
         order.setAccountId(req.accountId());
         order.setCreatedAt(Instant.now());
         orderRepository.save(order);
+        eventBus.publish(order);   // phát sau commit; lệnh trùng (UNIQUE vi phạm) -> rollback -> không phát
 
         // Chỉ lệnh ACCEPTED mới sinh event cho hệ khớp lệnh
         if ("ACCEPTED".equals(result.status())) {

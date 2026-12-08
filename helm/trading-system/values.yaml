@@ -258,6 +258,46 @@ matchingEngine:
     whenUnsatisfiable: ScheduleAnyway
 
 # ---------------------------------------------------------------------------
+# Web UI: xem giao dịch, đặt lệnh, stress test (ui/TradingUi.java, ui/Dockerfile)
+#
+# Truy cập mặc định qua port-forward (KHÔNG qua Ingress):
+#   kubectl -n <ns> port-forward svc/trading-ui 8080:8080   -> http://localhost:8080
+#
+# Luôn 1 replica, strategy Recreate: trạng thái stress nằm trong bộ nhớ pod.
+# ---------------------------------------------------------------------------
+tradingUi:
+  enabled: true
+  image:
+    repository: ghcr.io/trading-system/trading-ui
+    tag: ""
+    digest: ""
+  port: 8080
+  # false = tắt /stress/* (trả 403), UI vẫn xem/đặt lệnh bình thường.
+  stressEnabled: true
+  # Link tới công cụ quan sát ở header UI — URL mà TRÌNH DUYỆT mở được (Ingress / port-forward),
+  # không phải tên Service nội bộ. Để trống = ẩn link.
+  links:
+    zipkin: ""       # vd http://localhost:9411 khi đã `kubectl port-forward svc/zipkin 9411`
+    grafana: ""
+    prometheus: ""
+  # Heap theo limit (giống 4 service Java). Spike ~50k req/s cần ~500Mi heap
+  # mới không GC liên tục; ở limit nhỏ hơn thì giảm "Luồng song song" khi stress.
+  javaOpts: "-XX:MaxRAMPercentage=70 -XX:+UseZGC -XX:+ZGenerational"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  ingress:
+    # Mặc định TẮT: /stress/* không có xác thực. Bật Ingress mà stressEnabled=true
+    # thì render sẽ fail, trừ khi đặt allowStress=true (chấp nhận rủi ro).
+    enabled: false
+    host: trading-ui.local
+    tlsSecretName: trading-ui-tls
+    allowStress: false
+    # KHÔNG copy limit-rps của Ingress API: UI tự poll ~3 req/s và nạp trang
+    # bắn ~10 request cùng lúc, limit-rps 20 sẽ trả 503 lúc mở trang.
+    annotations: {}
+
+# ---------------------------------------------------------------------------
 # Ingress
 # ---------------------------------------------------------------------------
 ingress:

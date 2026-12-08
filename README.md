@@ -42,6 +42,9 @@ curl -X POST http://localhost:8083/api/v1/orders \
   -H "Content-Type: application/json" -H "X-API-KEY: demo-key" \
   -d '{"clientOrderId":"c-002","symbol":"VN30F2607","side":"BUY","price":2000,"quantity":2,"accountId":"ACC001"}'
 
+# Web UI: xem giao dịch, đặt lệnh, stress test  -> http://localhost:8080
+# (hoặc không cần Docker: java ui/TradingUi.java — xem DEPLOY-LOCAL.md)
+
 # Monitoring & Tracing
 # Prometheus: http://localhost:9090   Grafana: http://localhost:3000 (admin/admin)
 # Zipkin:     http://localhost:9411   (xem trace gateway -> pricing -> order)
@@ -120,9 +123,28 @@ curl -s localhost:8084/api/v1/executions/demo-001
 # -> đúng 1 execution dù bạn có retry bao nhiêu lần
 ```
 
+## API cho giao diện giao dịch
+
+| API | Kết quả |
+|---|---|
+| `DELETE /api/v1/orders/{orderId}` | Gửi yêu cầu huỷ bằng ID do server cấp. `202` trả `CANCEL_PENDING`. Matching engine quyết định `CANCELED` hoặc trả kết quả xử lý lệnh đã có. |
+| `GET /api/v1/orders` | Lọc theo `status`, `accountId`, `symbol`, `side`, `from` và `to`. Thời gian dùng ISO 8601, khoảng `[from, to)`. |
+| `GET /api/v1/orders/stats` | Tổng số lệnh và số đếm theo từng trạng thái. Có thể truyền `accountId`. |
+| `GET /api/v1/accounts/{accountId}/positions` | Vị thế theo execution report, giá vốn bình quân gia quyền theo thứ tự khớp, giá gần nhất và lãi/lỗ. Giá và lãi/lỗ chưa thực hiện của vị thế đang mở trả `null` khi replica chưa có giá. |
+| `GET /api/v1/orders/stream` | SSE phát `orders` và `prices`. Mỗi lô có `events` và `dropped`. Dùng GET tương ứng để đồng bộ lại khi kết nối lại hoặc `dropped > 0`. |
+| `GET /api/v1/admin/outbox` | Thống kê của từng service trên cổng 8083 và 8084. Chế độ `polling` dùng `published_at` để đếm số event chờ gửi. |
+| `GET /api/v1/admin/dlt?limit=20` | Số bản ghi đang được giữ trong `stock.ticks.DLT` và lỗi của các bản ghi gần nhất trên cổng 8082. Truyền `limit=0` để chỉ lấy số đếm. |
+| `POST /api/v1/admin/dlt/{partition}/{offset}/replay` | Gửi lại một tick. `202` kèm vị trí Kafka mới khi broker xác nhận đã nhận. |
+
+Các API trên cổng 8083 và API đọc DLT dùng `X-API-KEY` với giá trị `ORDER_API_KEY`. Với replay, đặt `DLT_REPLAY_API_KEY` riêng cho pricing-risk-service và gửi giá trị đó trong cùng header. Compose đọc biến môi trường này. Kubernetes đọc khoá cùng tên trong Secret `trading-secrets`.
+
+Khi cập nhật theo từng service, triển khai matching-engine trước order-service để consumer hiểu bản tin huỷ.
+
+Khi có cảnh báo `StockTickDeadLettersPresent`, dùng API đọc DLT để xem lỗi, sửa nguyên nhân rồi chọn đúng `partition` và `offset` để replay. Pricing chỉ áp dụng tick có thời gian mới hơn mốc đang xử lý của mã và đã có dữ liệu live cho mã đó. Tick cũ cần rebuild chuỗi lịch sử theo đúng thứ tự. Kafka giữ bản ghi DLT theo retention, nên số đếm và cảnh báo phản ánh dữ liệu vẫn còn trong topic sau khi replay.
+
 ## Chạy integration test (cần Docker trên máy)
 ```bash
-mvn verify
+mvn verify '-Dtest=*Test,*IT' -Dsurefire.failIfNoSpecifiedTests=false
 # TickToMarketDataIT: tick Avro -> risk -> REST (Kafka + Postgres thật)
 # IdempotentConsumerIT: gửi trùng 3 lần -> đúng 1 execution
 ```
@@ -182,7 +204,7 @@ k6 run loadtest/order-load.js     # threshold p95<200ms, p99<500ms
 
 ## Test
 ```bash
-mvn verify   # 3 integration test, cần Docker
+mvn verify '-Dtest=*Test,*IT' -Dsurefire.failIfNoSpecifiedTests=false
 # TickToMarketDataIT   - tick Avro -> risk -> REST
 # IdempotentConsumerIT - gửi trùng 3 lần -> đúng 1 execution
 # SagaRejectionIT      - lệnh ngoài biên độ -> report REJECTED, không có execution

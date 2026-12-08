@@ -2,6 +2,7 @@ package com.trading.order.service;
 
 import com.trading.order.entity.OutboxEventEntity;
 import com.trading.order.repository.OutboxEventRepository;
+import com.trading.outbox.OutboxStats;
 import com.trading.outbox.OutboxStore;
 import org.springframework.stereotype.Component;
 
@@ -20,5 +21,10 @@ public class JpaOutboxStore implements OutboxStore {
     @Override
     public List<OutboxEventEntity> lockUnpublishedBatch(int limit) {
         return repository.lockUnpublishedBatch(limit);
+    }
+
+    @Override
+    public OutboxStats pendingStats() {
+        return OutboxStats.fromRow(repository.pendingStats());
     }
 }

@@ -62,6 +62,9 @@ param(
     [string]   $ImageTag       = 'staging-local',
     [string[]] $Modules        = @('market-gateway','pricing-risk-service','order-service','matching-engine'),
     [switch]   $SkipBuild,
+    # Bo qua build/nap/restart image trading-ui (ui/Dockerfile). Chart van deploy
+    # UI neu tradingUi.enabled=true - khi do image phai co san trong cluster.
+    [switch]   $SkipUi,
     [switch]   $Restart,
     [switch]   $Recreate,
     [switch]   $DryRun,
@@ -205,6 +208,14 @@ if ($SkipBuild -or $Mode -eq 'registry') {
             docker build --build-arg "MODULE=$m" -t "trading/${m}:$ImageTag" .
             Assert-LastExit "build $m that bai"
         }
+        if (-not $SkipUi) {
+            # Web UI co Dockerfile RIENG (ui/Dockerfile, context = ui/) - khong
+            # phai module Maven nen khong di qua Dockerfile chung o goc repo.
+            Write-Host ''
+            Write-Info "[UI] docker build ui/ -> trading/trading-ui:$ImageTag"
+            docker build -t "trading/trading-ui:$ImageTag" (Join-Path $RepoRoot 'ui')
+            Assert-LastExit 'build trading-ui that bai'
+        }
     } finally { Pop-Location }
     Write-Ok 'Build xong.'
 
@@ -214,6 +225,11 @@ if ($SkipBuild -or $Mode -eq 'registry') {
         Write-Info "  -> trading/${m}:$ImageTag"
         minikube image load "trading/${m}:$ImageTag" -p $ClusterProfile
         Assert-LastExit "nap image $m that bai"
+    }
+    if (-not $SkipUi) {
+        Write-Info "  -> trading/trading-ui:$ImageTag"
+        minikube image load "trading/trading-ui:$ImageTag" -p $ClusterProfile
+        Assert-LastExit 'nap image trading-ui that bai'
     }
     Write-Ok 'Nap xong.'
 }
@@ -280,6 +296,7 @@ if ($Mode -eq 'registry') {
         @('orderService','order-service'),   @('matchingEngine','matching-engine'))) {
         $helmArgs += @('--set', ("{0}.image.tag={1}" -f $pair[0], $ImageTag))
     }
+    $helmArgs += @('--set', ("tradingUi.image.tag={0}" -f $ImageTag))
 }
 
 if ($DryRun) {
@@ -328,11 +345,17 @@ Write-Ok 'helm upgrade thanh cong.'
 if ($Mode -eq 'local' -and ((-not $SkipBuild) -or $Restart)) {
     Write-Step 'Rollout restart cac service vua nap image moi'
     Write-Info "Bat buoc: tag :$ImageTag khong doi nen kubelet khong tu thay image moi."
-    foreach ($m in $Modules) {
+    $toRestart = @($Modules)
+    if (-not $SkipUi) {
+        # Chi restart neu chart thuc su co UI (tradingUi.enabled co the bi tat)
+        kubectl -n $Namespace get deployment trading-ui -o name 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $toRestart += 'trading-ui' }
+    }
+    foreach ($m in $toRestart) {
         kubectl -n $Namespace rollout restart "deployment/$m" | Out-Null
         if ($LASTEXITCODE -eq 0) { Write-Info "  restarted $m" }
     }
-    foreach ($m in $Modules) {
+    foreach ($m in $toRestart) {
         kubectl -n $Namespace rollout status "deployment/$m" --timeout=300s
         if ($LASTEXITCODE -ne 0) { Write-Warn "  $m chua Ready sau restart" }
     }
@@ -372,6 +395,13 @@ $apiKey  = $sec['ORDER_API_KEY']
 Write-Host @"
     API KEY staging (nam trong helm\.secrets.staging.env):
         $apiKey
+
+    WEB UI (xem giao dich, dat lenh, stress test) - KHONG qua Ingress:
+
+        kubectl -n $Namespace port-forward svc/trading-ui 8080:8080
+        -> http://localhost:8080        (tab stress: http://localhost:8080/#stress)
+
+    UI tu gan API key khi goi order-service - khong can nhap key tren trinh duyet.
 
     INGRESS TREN WINDOWS/MINIKUBE - node IP KHONG toi duoc tu Windows. Mang
     docker bridge nam TRONG VM WSL2 va Windows khong co route toi do. Sua hosts

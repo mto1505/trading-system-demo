@@ -55,6 +55,10 @@ public class OutboxRelay {
             try {
                 // Gửi ĐỒNG BỘ có chủ đích: chắc chắn Kafka nhận (acks=all) trước khi
                 // mark published, và giữ đúng thứ tự id tăng dần.
+                // Relay giữ khoá dòng outbox khi Kafka không nhận tối đa: max.block.ms của producer
+                // (2s, chặn TRONG send() khi thiếu metadata) + 5s chờ future ở đây = 7s.
+                // Huỷ lệnh (order-service OutboxEventRepository.setLockTimeout = 10s) chờ khoá này -
+                // giữ 7s < 10s, nếu không huỷ lệnh lúc Kafka chết sẽ luôn RELAY_BUSY.
                 kafkaTemplate.send(event.getTopic(), event.getMsgKey(), event.getPayload())
                         .get(5, TimeUnit.SECONDS);
                 event.setPublishedAt(Instant.now());
@@ -63,6 +67,14 @@ public class OutboxRelay {
                 failed.increment();
                 log.error("Publish outbox id={} that bai, rollback ca batch de giu thu tu",
                         event.getId(), ex);
+                // Rollback DB KHÔNG rút được record đã giao cho producer: nó vẫn nằm trong bộ đệm
+                // (delivery.timeout 120s, retries vô hạn) và sẽ lên Kafka khi broker sống lại.
+                // Mỗi vòng relay khi Kafka chết lại nhét thêm một bản sao. Đóng producer NGAY
+                // (physicalCloseTimeout = 0 ở KafkaConfig) để huỷ các bản đó: "chưa publish trong
+                // DB" phải gần nghĩa nhất có thể với "chưa ra khỏi service". Không tuyệt đối -
+                // request đang trên đường truyền lúc broker chết vẫn có thể đã được ghi; huỷ lệnh
+                // vì thế dựa vào bia mộ ở matching-engine chứ không dựa vào điều này.
+                kafkaTemplate.getProducerFactory().reset();
                 // Rollback: không mark published cho event nào trong batch.
                 // Event đã lên Kafka có thể gửi lại = at-least-once, consumer dedupe lo.
                 throw new IllegalStateException("Outbox publish failed", ex);

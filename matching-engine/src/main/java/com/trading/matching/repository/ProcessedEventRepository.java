@@ -20,4 +20,20 @@ public interface ProcessedEventRepository extends JpaRepository<ProcessedEventEn
             ON CONFLICT (client_order_id) DO NOTHING
             """, nativeQuery = true)
     int insertIfAbsent(@Param("id") String clientOrderId);
+
+    /**
+     * Bia mộ cho lệnh bị huỷ trước khi tới: cùng khoá với insertIfAbsent nên lệnh gốc tới sau
+     * (kể cả bản "ma" còn trong bộ đệm producer của một pod order-service khác) sẽ thấy 0 row
+     * và bị bỏ qua. 1 = huỷ thành công; 0 = id này đã có dòng (xem kindOf).
+     */
+    @Modifying
+    @Query(value = """
+            INSERT INTO matchsvc.processed_event (client_order_id, processed_at, kind)
+            VALUES (:id, now(), 'CANCEL')
+            ON CONFLICT (client_order_id) DO NOTHING
+            """, nativeQuery = true)
+    int insertCancelTombstone(@Param("id") String clientOrderId);
+
+    @Query(value = "SELECT kind FROM matchsvc.processed_event WHERE client_order_id = :id", nativeQuery = true)
+    String kindOf(@Param("id") String clientOrderId);
 }

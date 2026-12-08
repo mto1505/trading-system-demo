@@ -256,10 +256,75 @@ Metric đáng xem trên Prometheus:
 
 ## Giao diện UI local (`ui/index.html`)
 
-Thư mục `ui/` chứa **đúng một file HTML tĩnh** — dashboard gộp cả 4 service vào
-một màn hình: bảng giá + rủi ro realtime, form đặt lệnh, tra cứu execution, và
-nút bơm tick cho mã `DEMO1`. Bootstrap nạp qua CDN, **không có `package.json`,
-không cần build, không cần cài dependency**.
+Thư mục `ui/` gồm **`index.html`** (giao diện, không dùng CDN) và
+**`TradingUi.java`** (server 1 file, chạy thẳng bằng Java 21 — không cần build,
+không cần Node, không cần dependency). Hai tab:
+
+- **Giao dịch** — KPI tổng lệnh theo trạng thái, bảng giá + rủi ro realtime,
+  biểu đồ lịch sử giá/EMA theo mã, sổ lệnh (lọc trạng thái/tài khoản, tra theo
+  Client Order ID, phân trang, tự làm mới, xuất CSV), chi tiết lệnh kèm
+  execution bên matching-engine, form đặt lệnh theo dõi vòng đời
+  `pre-trade → matching → FILLED/REJ_MATCH`, nút gửi lại cùng ID để test
+  idempotency, bơm tick, kịch bản điền sẵn.
+- **Stress test** — bắn tải từ server (virtual threads) vào **order-service**
+  (đặt lệnh) hoặc **market-gateway** (tick giá). Chỉnh thời gian, ramp-up, số
+  luồng, RPS mục tiêu; trộn giá lệch, lô lẻ, trùng `clientOrderId`, nhiều mã.
+  Xem realtime: thông lượng so với đường mục tiêu, 2xx/422/429/lỗi, p50/p95/p99
+  theo từng giây, lý do từ chối. Ngưỡng **SLO** (mặc định p95 ≤ 200 ms, p99 ≤
+  500 ms, lỗi ≤ 5% — giống `loadtest/order-load.js`) cho kết luận ĐẠT/TRƯỢT.
+  Chạy xong bấm **Đối soát mẫu** để hỏi lại order-service + matching-engine:
+  lệnh đã về trạng thái cuối chưa, mỗi lệnh FILLED có **đúng 1 execution** không
+  (kể cả ID bị bắn trùng), và độ trễ saga ACCEPTED → khớp. Bảng **lịch sử** giữ 8
+  lần chạy gần nhất để so sánh trước/sau khi sửa code; xuất JSON/CSV từng lần.
+
+### Chạy (khuyến nghị)
+
+```bash
+cd trading-system
+java ui/TradingUi.java
+# UI running at http://127.0.0.1:8080   (mở thẳng tab stress: /#stress)
+```
+
+Trên Kubernetes (Helm): chart có sẵn `trading-ui` — xem `HELM-DEPLOY.md` mục 4.6b.
+
+Hoặc chạy cùng docker compose (service `trading-ui`, image JDK 21, mount thư
+mục `ui/` nên sửa HTML chỉ cần F5):
+
+```bash
+docker compose up -d trading-ui     # -> http://localhost:8080
+```
+
+Server proxy `/p/8081..8084/*` về 4 service (cùng origin nên không dính CORS) và
+tự gắn `X-API-KEY` nếu request thiếu. Đổi đích qua biến môi trường:
+
+| Biến | Mặc định | Ghi chú |
+|---|---|---|
+| `UI_PORT` / `UI_BIND` | `8080` / `127.0.0.1` | Trong container dùng `0.0.0.0` |
+| `GATEWAY_URL`, `PRICING_URL`, `ORDER_URL`, `MATCHING_URL` | `http://localhost:8081..8084` | Trỏ vào cluster qua `kubectl port-forward` |
+| `ORDER_API_KEY` | `demo-key` | Key mặc định cho proxy + stress |
+| `STRESS_ENABLED` | `true` | `false` để tắt `/stress/*` khi mở UI cho người khác xem |
+
+API của engine stress (form-urlencoded, dùng được bằng `curl` cho CI):
+
+```bash
+curl -X POST localhost:8080/stress/start -d 'target=orders&duration=30&ramp=10&concurrency=50&rps=150&symbols=DEMO1&dup=10'
+curl localhost:8080/stress/status            # tiến độ + kết quả (JSON), ?runId= để xem lần cũ
+curl -X POST localhost:8080/stress/stop
+curl -X POST 'localhost:8080/stress/reconcile?sample=200'
+curl localhost:8080/stress/history           # tóm tắt 8 lần gần nhất, có slo.pass
+```
+
+> **Bảo mật:** `/stress/*` không có xác thực — ai gọi được cổng 8080 là bắn được
+> tải vào hệ thống. Vì vậy mặc định chỉ nghe `127.0.0.1` và compose chỉ publish
+> `127.0.0.1:8080`. Đừng expose UI này qua Ingress khi `STRESS_ENABLED=true`.
+
+> **Lưu ý khi stress:** RateLimiter `orders` (200 req/s/pod) **dùng chung** cho
+> cả `POST` lẫn `GET /api/v1/orders`. Trong lúc bắn quá 200 req/s, tab Giao dịch
+> và bước đối soát cũng sẽ ăn 429 — đối soát tự giới hạn ~40 req/s và nên chạy
+> sau khi tải đã dừng.
+
+Cách bên dưới (`node ui/serve.js`) vẫn dùng được cho tab Giao dịch, nhưng không
+có engine stress test.
 
 ### Vì sao không mở thẳng bằng `file://`
 
@@ -369,14 +434,21 @@ Sau đó serve `ui/` bằng bất cứ static server nào (`npx serve ui`,
 
 | Panel | Gọi tới | Ghi chú |
 |---|---|---|
-| Market Data (Realtime) | `GET 8082 /api/v1/marketdata` | Bấm **Refresh** để nạp lại |
-| Place Order | `POST 8083 /api/v1/orders` | Gửi kèm header `X-API-KEY: demo-key` |
-| Executions | `GET 8084 /api/v1/executions/{clientOrderId}` | Tự tra lại sau 2s và 5s kể từ lúc đặt lệnh |
-| Pump 6 ticks for DEMO1 | `POST 8081 /api/v1/ticks` | 6 tick cùng giá 28500 → volatility ≈ 0 |
+| Bảng giá & rủi ro | `GET 8082 /api/v1/marketdata` | Tự làm mới 3s; cột *Tuổi dữ liệu* đỏ khi quá 10s |
+| Sổ lệnh | `GET 8083 /api/v1/orders?status=&accountId=&symbol=&side=&from=&to=` | Lọc theo trạng thái, tài khoản, mã, chiều, khoảng thời gian `[from, to)` ISO-8601 |
+| KPI + banner lệnh treo | `GET 8083 /api/v1/orders/stats` | Một request: số lệnh theo trạng thái, lệnh ACCEPTED cũ nhất, hàng đợi outbox. Banner chỉ ra lệnh kẹt ở outbox (còn huỷ được) hay đã lên Kafka |
+| Realtime | `GET 8083 /api/v1/orders/stream` (SSE) | Thay đổi trạng thái lệnh qua Redis pub/sub, gom lô 500ms. Có SSE thì chỉ poll dự phòng 30s, mất SSE thì quay về poll 4s (chấm *● realtime* / *○ poll 4s*) |
+| Đặt lệnh | `POST 8083 /api/v1/orders` | Sau khi ACCEPTED, theo dõi tới FILLED/REJ_MATCH/CANCELED (thức dậy ngay khi SSE báo) |
+| Chi tiết lệnh | `GET 8083 /orders/{id}` + `GET 8084 /api/v1/executions/{id}` | Cảnh báo nếu 1 lệnh có >1 execution |
+| Huỷ lệnh | `POST 8083 /api/v1/orders/{id}/cancel` | **Chỉ huỷ được khi event còn trong outbox của order-service** (matching khớp ngay khi nhận). 409 kèm `code`: `ALREADY_SENT`, `NOT_CANCELABLE`, `CDC_MODE`, `CONFLICT`, `RELAY_BUSY` |
+| Danh mục | `GET 8083 /api/v1/accounts`, `/api/v1/accounts/{id}/positions` | Giá vốn bình quân trên lệnh FILLED; lãi/lỗ chưa thực hiện tính ở UI theo bảng giá |
+| Tab Vận hành | `GET 8083` và `8084 /api/v1/admin/outbox`, `GET 8082 /api/v1/admin/dlt?limit=` | Hàng đợi outbox của hai service + tick trong `stock.ticks.DLT` (chỉ xem, cố ý không có replay) |
+| Bơm 6 tick | `POST 8081 /api/v1/ticks/batch` | 6 tick cùng giá → volatility ≈ 0 → rủi ro LOW |
+| Stress test | `POST /stress/start`, `/stress/stop`, `GET /stress/status`, `POST /stress/reconcile` | Chỉ có khi chạy `TradingUi.java` |
 
 **Bẫy thường gặp:** 4 mã của feed giả lập (HPG, VCB, FPT, VN30F2607) luôn ở
 `riskLevel = HIGH` nên **mọi lệnh trên chúng đều bị từ chối `RISK_LEVEL_HIGH`**
-(xem lỗi #2). Quy trình đúng: bấm **Pump 6 ticks for DEMO1** trước → đặt lệnh với
+(xem lỗi #2). Quy trình đúng: bấm **Bơm 6 tick** cho DEMO1 trước → đặt lệnh với
 symbol `DEMO1`. Dữ liệu giá chỉ sống ~10 giây, nên nếu để lâu mới đặt lệnh thì
 phải bơm tick lại.
 
@@ -669,13 +741,29 @@ nếu migration chưa chạy thì service sẽ fail ngay lúc boot thay vì ch�
 
 ### B6. Topic Kafka
 
-Không cần tạo tay. `KAFKA_AUTO_CREATE_TOPICS_ENABLE=true`, và mỗi service còn khai
-báo `NewTopic` bean nên Spring tự tạo đúng số partition lúc khởi động:
+Không cần tạo tay: service **`kafka-init`** (`scripts/kafka-init-topics.sh`, bản
+compose của Job `kafka-topics-init` trên k8s) chạy một lần sau khi Kafka lên, tạo
+đủ topic với **12 partition** rồi thoát. Bốn service Java khai báo
+`depends_on: kafka-init: service_completed_successfully` nên chỉ khởi động khi
+topic đã sẵn sàng. `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`: gõ sai tên topic sẽ
+báo lỗi ngay thay vì âm thầm đẻ topic 1 partition.
+
+> **Vì sao không để auto-create như trước:** consumer nào subscribe trước sẽ đẻ ra
+> topic **1 partition**; `NewTopic(12)` của producer nâng lên 12 sau đó, nhưng
+> consumer đã subscribe chỉ biết partition 0 cho tới lần refresh metadata kế tiếp
+> (`metadata.max.age.ms`, mặc định 5 phút). Triệu chứng: mỗi lần dựng stack mới,
+> lệnh **kẹt ở ACCEPTED ~4–5 phút** rồi tự khớp — outbox đã publish, nhưng vào
+> partition 1..11 không ai đọc.
+
+```bash
+docker compose logs kafka-init          # "ok stock.orders (partitions=12 ...)"
+docker compose run --rm kafka-init      # chạy lại an toàn: idempotent, chỉ tăng partition
+```
 
 | Topic | Partitions | Producer | Consumer |
 |---|---|---|---|
 | `stock.ticks` | 12 | market-gateway (Avro) | pricing-risk-service |
-| `stock.ticks.DLT` | 1 | pricing (dead letter) | — |
+| `stock.*.DLT` (4 topic) | 12 | dead letter của từng topic | — |
 | `stock.enriched` | 12 | pricing-risk-service | order-service |
 | `stock.orders` | 12 | order-service (outbox) | matching-engine |
 | `stock.executions` | 12 | matching-engine (outbox) | order-service |

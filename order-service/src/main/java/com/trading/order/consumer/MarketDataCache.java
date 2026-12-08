@@ -1,6 +1,7 @@
 package com.trading.order.consumer;
 
 import com.trading.common.model.EnrichedMarketData;
+import com.trading.order.stream.OrderStreamHub;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -16,12 +17,16 @@ import java.util.concurrent.ConcurrentHashMap;
 public class MarketDataCache {
 
     private final Map<String, EnrichedMarketData> cache = new ConcurrentHashMap<>();
+    private final OrderStreamHub stream;
 
-    @KafkaListener(topics = "stock.enriched",
-                   groupId = "order-service-group",
-                   containerFactory = "enrichedListenerFactory")
+    public MarketDataCache(OrderStreamHub stream) {
+        this.stream = stream;
+    }
+
+    @KafkaListener(topics = "stock.enriched", containerFactory = "enrichedListenerFactory")
     public void onEnriched(EnrichedMarketData data) {
         cache.put(data.symbol(), data);
+        stream.acceptPrice(data);
     }
 
     public Optional<EnrichedMarketData> get(String symbol) {

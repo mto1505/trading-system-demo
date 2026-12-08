@@ -32,6 +32,8 @@ management:
         include: health,info,prometheus,metrics   # /actuator/prometheus cho Prometheus scrape
   endpoint:
     health:
+      # Chỉ tên + UP/DOWN của từng thành phần (db, kafka, ...) cho UI hiện tooltip — KHÔNG lộ details
+      show-components: always
       probes:
         enabled: true    # bật /actuator/health/liveness & /readiness cho Kubernetes probe
   metrics:

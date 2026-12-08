@@ -110,6 +110,17 @@ matchingEngine:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 448Mi }
 
+# Web UI — image build từ ui/Dockerfile, nạp bằng `minikube image load`.
+# limit 384Mi -> heap ~270Mi: đủ cho stress vài nghìn req/s; spike 300 luồng
+# không giới hạn RPS thì nên hạ số luồng.
+tradingUi:
+  image:
+    repository: trading/trading-ui
+    tag: staging-local
+  resources:
+    requests: { cpu: 25m, memory: 96Mi }
+    limits: { memory: 384Mi }
+
 # ---------------------------------------------------------------------------
 # Hạ tầng
 # ---------------------------------------------------------------------------

@@ -117,3 +117,9 @@ resourceQuota:
     cpu: "8"
     memory: 8Gi
   pods: "20"
+
+# Web UI — image local: docker build -t trading/trading-ui:dev ui/
+tradingUi:
+  image:
+    repository: trading/trading-ui
+    tag: dev

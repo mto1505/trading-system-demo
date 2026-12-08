@@ -19,7 +19,24 @@ jobs:
           cache: maven
       # verify = compile + unit test + INTEGRATION TEST (Testcontainers spin Kafka/Postgres thật)
       - name: Build & Test
-        run: mvn -B clean verify
+        run: mvn -B clean verify '-Dtest=*Test,*IT' -Dsurefire.failIfNoSpecifiedTests=false
+
+  # Web UI nam NGOAI Maven (ui/TradingUi.java, Java 21 single-file) nen `mvn verify`
+  # khong bien dich no. Build image ngay o PR = kiem tra bien dich + Dockerfile.
+  trading-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ghcr.io/${{ github.repository }}/trading-ui:${{ github.sha }} ui/
+      - name: Smoke test
+        run: |
+          docker run -d --name ui --read-only --tmpfs /tmp -p 8080:8080 ghcr.io/${{ github.repository }}/trading-ui:${{ github.sha }}
+          for i in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs localhost:8080/ | grep -q "Trading Console"
+          curl -fs localhost:8080/stress/status
+      # Push: giong docker-images ben duoi (can packages:write)
+      # - run: docker push ghcr.io/${{ github.repository }}/trading-ui:${{ github.sha }}
 
   docker-images:
     needs: build-and-test
